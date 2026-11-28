@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert, TouchableOpacity, Platform } from 'react-native';
+import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { TextInput, Button, useTheme, Text, SegmentedButtons, Avatar, IconButton, Chip, Menu } from 'react-native-paper';
+import { TextInput, Button, useTheme, Text, Avatar, IconButton, Chip, Menu } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { getVehicles, Vehicle, addMaintenanceEvent, getMaintenanceEvent, updateMaintenanceEvent, getUniqueValues } from '../db/queries';
 import { formatNumber, normalizeServiceType } from '../lib/utils';
-import { scheduleMaintenanceReminder } from '../lib/notifications';
 
 export default function AddMaintenanceScreen() {
   const theme = useTheme();

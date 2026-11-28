@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert, Platform } from 'react-native';
+import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { TextInput, Button, useTheme, Switch, Text, SegmentedButtons, Chip } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { getVehicles, Vehicle, addRefuelingEvent, getRefuelingEvent, updateRefuelingEvent, getUniqueValues } from '../db/queries';
-import { formatNumber } from '../lib/utils';
+
 
 export default function AddRefuelScreen() {
   const theme = useTheme();

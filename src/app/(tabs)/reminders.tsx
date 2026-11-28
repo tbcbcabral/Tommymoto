@@ -2,9 +2,8 @@ import { useState, useCallback, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, Alert, Modal } from 'react-native';
 import { Text, Card, Title, FAB, Button, useTheme, SegmentedButtons, TextInput, Chip, IconButton } from 'react-native-paper';
 import { useFocusEffect } from 'expo-router';
-import { deleteReminder, getUniqueValues, Reminder, updateReminder } from '../../db/queries';
+import { addReminder, deleteReminder, getAllLogs, getUniqueValues, updateReminder } from '../../db/queries';
 import { formatNumber, normalizeServiceType } from '../../lib/utils';
-import { supabase } from '../../lib/supabase';
 import { useVehicles, useReminders } from '../../hooks/useData';
 
 const DEFAULT_SERVICES = [
@@ -77,21 +76,19 @@ export default function RemindersScreen() {
       if (editingId) {
         await updateReminder(editingId, payload);
       } else {
-        const { data, error } = await supabase.from('reminders').insert([payload]).select('id').single();
-        if (error) throw error;
-        rId = data.id;
+        // Write locally; PowerSync uploads it. Works offline and lets initializeReminder find it immediately.
+        rId = await addReminder(payload);
       }
 
       import('../../lib/reminder-eval').then(mod => {
         if (rId) mod.initializeReminder(rId);
         if (!isNaN(k)) {
-          // Trigger a distance check just in case they are already overdue!
-          import('../../db/queries').then(q => {
-             q.getAllLogs().then(logs => {
-                const vehicleLogs = logs.filter(l => l.vehicle_id === payload.vehicle_id);
-                const maxOdo = vehicleLogs.reduce((max, log) => Math.max(max, log.odometer || 0), 0);
-                mod.evaluateAndTriggerDistanceReminders(payload.vehicle_id, maxOdo);
-             });
+          // Trigger a distance check in case it is already overdue.
+          getAllLogs().then(logs => {
+            const maxOdo = logs
+              .filter(l => l.vehicle_id === payload.vehicle_id)
+              .reduce((max, log) => Math.max(max, log.odometer || 0), 0);
+            mod.evaluateAndTriggerDistanceReminders(payload.vehicle_id, maxOdo);
           });
         }
       });

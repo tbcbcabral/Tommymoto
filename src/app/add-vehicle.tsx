@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, Platform, Alert } from 'react-native';
+import { View, StyleSheet, Alert } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { TextInput, Button, useTheme, Avatar, Text, SegmentedButtons } from 'react-native-paper';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -32,7 +32,6 @@ export default function AddVehicleScreen() {
   const [alias, setAlias] = useState('');
   const [fuelType, setFuelType] = useState('');
   const [photoUri, setPhotoUri] = useState('');
-  const [isDefault, setIsDefault] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -45,7 +44,6 @@ export default function AddVehicleScreen() {
           setAlias(v.alias);
           setFuelType(v.default_fuel_type);
           setPhotoUri(v.profile_photo_uri);
-          setIsDefault(v.is_default);
         }).catch(e => {
           Alert.alert('Error', 'Failed to load vehicle details');
         });

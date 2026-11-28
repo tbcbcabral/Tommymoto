@@ -18,7 +18,9 @@ export const powerSync = new PowerSyncDatabase({
   schema: AppSchema,
   database: {
     dbFilename: 'mototommy_v2.sqlite',
-    worker: getWorkerPath()
+    worker: getWorkerPath(),
+    // Must live under `database`; a top-level `flags` key is silently ignored by @powersync/web 2.x.
+    enableMultiTabs: false,
   },
   logger: {
     log: (event: any) => {
@@ -28,9 +30,6 @@ export const powerSync = new PowerSyncDatabase({
       }
     }
   },
-  flags: {
-    enableMultiTabs: false
-  }
 });
 
 export const setupPowerSync = async () => {

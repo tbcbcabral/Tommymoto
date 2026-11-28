@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Alert, Platform } from 'react-native';
+import { StyleSheet, View, Alert } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Button, TextInput, Text, Surface } from 'react-native-paper';
 import { useAuthStore } from '../lib/store';

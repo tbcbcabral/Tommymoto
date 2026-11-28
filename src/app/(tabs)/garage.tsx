@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Text, Card, Title, Button, FAB, useTheme, Avatar, IconButton } from 'react-native-paper';
-import { Link, router, useFocusEffect } from 'expo-router';
+import { Text, Card, Title, Button, FAB, useTheme, Avatar } from 'react-native-paper';
+import { router, useFocusEffect } from 'expo-router';
 import { getVehicles, Vehicle, setDefaultVehicle, archiveVehicle } from '../../db/queries';
 
 export default function GarageScreen() {

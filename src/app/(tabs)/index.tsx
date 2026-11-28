@@ -1,4 +1,4 @@
-import { View, StyleSheet, ScrollView, Alert, Share } from "react-native";
+import { View, StyleSheet, ScrollView, Alert } from "react-native";
 import {
   Text,
   Card,

@@ -1,7 +1,7 @@
-import { useCallback, useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Text, Card, useTheme, SegmentedButtons, Chip, Button, FAB, Searchbar } from 'react-native-paper';
-import { useFocusEffect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { deleteLog, LogEntry } from '../../db/queries';
 import { formatNumber } from '../../lib/utils';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

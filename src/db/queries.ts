@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { powerSync } from '../lib/powersync/setup';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
+import { buildLogs, LOG_SOURCE_QUERIES, ServiceItemRow, VehicleNameRow } from '../lib/logs';
 
 export interface Vehicle {
   id: string;
@@ -295,9 +296,16 @@ export type LogEntry = {
   raw_event?: any;
 };
 
-// getAllLogs is handled reactively by useAllLogs in hooks/useData.ts, keeping a stub if needed
+/** One-shot (non-reactive) log list for code outside React, e.g. reminder evaluation. */
 export const getAllLogs = async (): Promise<LogEntry[]> => {
-  return []; 
+  const [refuels, maintenance, accessories, serviceItems, vehicles] = await Promise.all([
+    powerSync.getAll<RefuelingEvent>(LOG_SOURCE_QUERIES.refuels),
+    powerSync.getAll<MaintenanceEvent>(LOG_SOURCE_QUERIES.maintenance),
+    powerSync.getAll<Accessory>(LOG_SOURCE_QUERIES.accessories),
+    powerSync.getAll<ServiceItemRow>(LOG_SOURCE_QUERIES.serviceItems),
+    powerSync.getAll<VehicleNameRow>(LOG_SOURCE_QUERIES.vehicles),
+  ]);
+  return buildLogs({ refuels, maintenance, accessories, serviceItems, vehicles });
 };
 
 export const deleteLog = async (logId: string) => {
@@ -319,10 +327,25 @@ export const deleteLog = async (logId: string) => {
   }
 };
 
-export const getUniqueValues = async (table: string, column: string): Promise<string[]> => {
-  // Use raw SQL dynamically
+// Identifiers can't be bound as SQL parameters, so only allow known table/column pairs.
+const UNIQUE_VALUE_COLUMNS = {
+  maintenance_events: ['garage'],
+  service_items: ['service_type'],
+  refueling_events: ['petrol_station_brand'],
+  accessories: ['shop', 'name'],
+  expenses: ['expense_type'],
+} as const;
+type UniqueValueTable = keyof typeof UNIQUE_VALUE_COLUMNS;
+
+export const getUniqueValues = async <T extends UniqueValueTable>(
+  table: T,
+  column: (typeof UNIQUE_VALUE_COLUMNS)[T][number]
+): Promise<string[]> => {
+  if (!(UNIQUE_VALUE_COLUMNS[table] as readonly string[]).includes(column)) {
+    throw new Error(`getUniqueValues: ${table}.${column} is not allowed`);
+  }
   const data = await powerSync.getAll<{val: string}>(`SELECT DISTINCT ${column} as val FROM ${table} WHERE ${column} IS NOT NULL AND ${column} != ''`);
-  return data.map(d => d.val).sort((a, b) => a.localeCompare(b));
+  return data.map(d => d.val).sort((a: string, b: string) => a.localeCompare(b));
 };
 
 // --- Reminders ---
@@ -341,16 +364,19 @@ export type Reminder = {
 };
 
 export const getReminders = async (): Promise<Reminder[]> => {
-  const data = await powerSync.getAll<Reminder>('SELECT * FROM reminders ORDER BY created_at DESC');
-  return data;
+  return await powerSync.getAll<Reminder>(
+    `SELECT r.*, COALESCE(NULLIF(v.alias, ''), TRIM(COALESCE(v.make, '') || ' ' || COALESCE(v.model, ''))) AS vehicle_name
+     FROM reminders r LEFT JOIN vehicles v ON v.id = r.vehicle_id
+     ORDER BY r.created_at DESC`
+  );
 };
 
 export const addReminder = async (reminder: Omit<Reminder, 'id' | 'created_at' | 'vehicle_name'>) => {
   const id = uuidv4();
   await powerSync.execute(
-    `INSERT INTO reminders (id, vehicle_id, service_type, interval_kms, notify_before_kms, interval_months, repeat_interval_days, active_notification_ids) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, reminder.vehicle_id, reminder.service_type, reminder.interval_kms, reminder.notify_before_kms, reminder.interval_months, reminder.repeat_interval_days, reminder.active_notification_ids]
+    `INSERT INTO reminders (id, vehicle_id, service_type, interval_kms, notify_before_kms, interval_months, repeat_interval_days, active_notification_ids, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, reminder.vehicle_id, reminder.service_type, reminder.interval_kms, reminder.notify_before_kms, reminder.interval_months, reminder.repeat_interval_days, reminder.active_notification_ids ?? null, new Date().toISOString()]
   );
   return id;
 };

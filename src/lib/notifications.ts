@@ -43,22 +43,6 @@ export async function registerForPushNotificationsAsync() {
   return token;
 }
 
-export async function scheduleMaintenanceReminder(vehicleName: string, serviceType: string, monthsFromNow: number = 6) {
-  const trigger = new Date();
-  trigger.setMonth(trigger.getMonth() + monthsFromNow);
-  
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title: "Maintenance Reminder 🛠️",
-      body: `It's been ${monthsFromNow} months since the last ${serviceType} on your ${vehicleName}.`,
-    },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DATE,
-      date: trigger,
-    },
-  });
-}
-
 export async function cancelReminderNotifications(idsString: string | null | undefined) {
   if (!idsString) return;
   const ids = idsString.split(',').filter(id => id.trim() !== '');
