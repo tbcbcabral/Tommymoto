@@ -1,30 +1,51 @@
-// Service names used for maintenance items and reminders. One list, so a reminder for
-// "Oil change" matches maintenance logged as "Oil change".
+// The one list of service names, used by maintenance items and reminders, so a reminder
+// for "Oil change" matches maintenance logged as "óleo" or "Oil change".
+// supabase/migrations/*_canonical_service_names.sql applied the same mapping to stored data.
 import { normalizeServiceType } from './utils';
 
-export const DEFAULT_SERVICES = [
-  'Oil change', 'Oil filter change', 'Air filter', 'Battery replacement',
-  'Brake pad change (front)', 'Brake pad change (back)', 'Brake fluid replacement',
-  'Air chamber', 'CDI replacement', 'Chain lubrication', 'Chain tension adjustment',
-  'Clutch', 'Cooling liquid', 'Transmission kit', 'Labor', 'Headlight',
-  'Tire (front)', 'Tire (back)', 'Tire pressure', 'Rectifier replacement',
-  'Steering head bearings replacement', 'Spark plugs replacement', 'Valve clearance check',
-];
-
-// Older entries were typed in Portuguese; map them onto the English names.
-const TRANSLATIONS: Record<string, string> = {
-  'óleo': 'Oil change', 'oleo': 'Oil change', 'mudança de óleo': 'Oil change',
-  'filtro de óleo': 'Oil filter change', 'filtro de oleo': 'Oil filter change',
-  'bateria': 'Battery replacement', 'pastilhas': 'Brake pad change (front)',
-  'pastilhas frente': 'Brake pad change (front)', 'pastilhas trás': 'Brake pad change (back)',
-  'corrente': 'Transmission kit', 'kit de transmissão': 'Transmission kit',
-  'mão de obra': 'Labor', 'mao de obra': 'Labor',
-  'pneu frente': 'Tire (front)', 'pneu trás': 'Tire (back)', 'velas': 'Spark plugs replacement',
+/** Canonical name -> other spellings that mean the same service (old entries, Portuguese, longer forms). */
+export const SERVICE_ALIASES: Record<string, string[]> = {
+  'Air filter': ['filtro de ar'],
+  'Battery': ['battery replacement', 'bateria'],
+  'Brake fluid': ['brake fluid replacement', 'óleo dos travões', 'oleo dos travoes'],
+  'Brake pads': ['pastilhas'],
+  'Brake pads (front)': ['brake pad change (front)', 'pastilhas frente'],
+  'Brake pads (rear)': ['brake pad change (back)', 'brake pad change (rear)', 'pastilhas trás', 'pastilhas tras'],
+  'CDI': ['cdi replacement'],
+  'Chain lubrication': ['lubrificação corrente'],
+  'Chain tension': ['chain tension adjustment'],
+  'Clutch': ['embraiagem'],
+  'Coolant': ['cooling liquid', 'anticongelante', 'líquido de refrigeração'],
+  'Front tire': ['tire (front)', 'new front tire', 'pneu frente'],
+  'General maintenance': ['revisão', 'revisao'],
+  'Inner tube': ['air chamber', 'câmara de ar', 'camara de ar'],
+  'Labor': ['labor cost', 'labour', 'man hours', 'mão de obra', 'mao de obra'],
+  'Lights': ['headlight', 'lâmpada', 'lampada'],
+  'Oil change': ['óleo', 'oleo', 'mudança de óleo', 'mudanca de oleo'],
+  'Oil check': [],
+  'Oil filter': ['oil filter change', 'filtro de óleo', 'filtro de oleo'],
+  'Rear tire': ['tire (back)', 'tire (rear)', 'new back tire', 'new rear tire', 'pneu trás', 'pneu tras'],
+  'Rectifier': ['rectifier replacement'],
+  'Spark plugs': ['spark plugs replacement', 'velas'],
+  'Steering bearings': ['steering head bearings replacement'],
+  'Tire pressure': [],
+  'Tires': ['new tires', 'pneus'],
+  'Transmission kit': ['corrente', 'kit de transmissão', 'kit de transmissao', 'chain and sprockets'],
+  'Valve clearance check': [],
 };
 
+export const DEFAULT_SERVICES = Object.keys(SERVICE_ALIASES);
+
+const LOOKUP = new Map<string, string>();
+for (const [canonical, aliases] of Object.entries(SERVICE_ALIASES)) {
+  LOOKUP.set(canonical.toLowerCase(), canonical);
+  for (const a of aliases) LOOKUP.set(a.toLowerCase(), canonical);
+}
+
+/** Canonical spelling of a service name; unknown names just get tidy capitalisation. */
 export const canonicalServiceName = (raw: string) => {
-  const key = raw.toLowerCase().trim();
-  return TRANSLATIONS[key] ?? normalizeServiceType(raw);
+  const key = raw.trim().replace(/\s+/g, ' ').toLowerCase();
+  return LOOKUP.get(key) ?? normalizeServiceType(raw.trim().replace(/\s+/g, ' '));
 };
 
 export const sameService = (a: string, b: string) =>

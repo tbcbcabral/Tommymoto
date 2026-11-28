@@ -69,4 +69,10 @@ test('service names are canonicalised', () => {
   assert.equal(canonicalServiceName('chain LUBRICATION'), 'Chain lubrication');
   assert.ok(sameService('óleo', 'oil change'));
   assert.ok(!sameService('Oil filter change', 'Oil change'));
+  assert.equal(canonicalServiceName('Man hours'), 'Labor');
+  assert.equal(canonicalServiceName('labor cost'), 'Labor');
+  assert.equal(canonicalServiceName('cdi'), 'CDI');
+  assert.equal(canonicalServiceName('Anticongelante'), 'Coolant');
+  assert.equal(canonicalServiceName('Spark plugs replacement'), 'Spark plugs');
+  assert.equal(canonicalServiceName('Rela   egr'), 'Rela egr'); // unknown: tidied, kept
 });
