@@ -1,14 +1,22 @@
+// Saves the Excel export (see workbook.ts for its layout).
 import { Platform } from 'react-native';
-import { exportAllData } from '../db/queries';
+import { getAllLogs, Vehicle } from '../db/queries';
+import { powerSync } from './powersync/setup';
+import { todayISO } from './forms';
+import { buildWorkbook } from './workbook';
 
-/** Saves a JSON snapshot of all data: a download on web, the share sheet on Android/iOS. */
-export async function exportDataAsJson(): Promise<void> {
-  const data = await exportAllData();
-  const json = JSON.stringify(data, null, 2);
-  const fileName = `tommymoto-backup-${data.exported_at.slice(0, 10)}.json`;
+/** Saves the workbook: a download on web, the share sheet on Android/iOS. */
+export async function exportDataAsExcel(): Promise<void> {
+  const [vehicles, logs] = await Promise.all([
+    powerSync.getAll<Vehicle>('SELECT * FROM vehicles ORDER BY is_archived, is_default DESC, make, model'),
+    getAllLogs(),
+  ]);
+  const bytes = await buildWorkbook(vehicles, logs);
+  const fileName = `tommymoto-${todayISO()}.xlsx`;
+  const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
   if (Platform.OS === 'web') {
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType }));
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
@@ -23,7 +31,7 @@ export async function exportDataAsJson(): Promise<void> {
   const file = new File(Paths.cache, fileName);
   if (file.exists) file.delete();
   file.create();
-  file.write(json);
+  file.write(new Uint8Array(bytes));
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
-  await Sharing.shareAsync(file.uri, { dialogTitle: 'Export Tommymoto data', mimeType: 'application/json', UTI: 'public.json' });
+  await Sharing.shareAsync(file.uri, { dialogTitle: 'Export Tommymoto data', mimeType, UTI: 'org.openxmlformats.spreadsheetml.sheet' });
 }

@@ -43,6 +43,13 @@ export const startPowerSync = async (database: AbstractPowerSyncDatabase) => {
   });
 };
 
+/** Drops the current sync connection and opens a new one. */
+export const reconnect = async () => {
+  if (!db) return;
+  await db.disconnect();
+  await connect();
+};
+
 /** Number of local changes not yet uploaded to Supabase. */
 export const pendingUploadCount = async () => {
   if (!db) return 0;

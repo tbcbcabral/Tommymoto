@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Button, Text, useTheme } from 'react-native-paper';
 import { useStatus } from '@powersync/react';
 import * as Updates from 'expo-updates';
-import { redownloadFromServer } from '../../lib/powersync/connection';
-import { exportDataAsJson } from '../../lib/exportData';
+import { pendingUploadCount, reconnect, redownloadFromServer } from '../../lib/powersync/connection';
+import { exportDataAsExcel } from '../../lib/exportData';
 import { showAlert } from '../../lib/dialogs';
 
 const notify = (title: string, message: string) => showAlert(title, message);
@@ -14,18 +14,41 @@ const confirm = (title: string, message: string, onOk: () => void) =>
 function SyncStatusLine() {
   const theme = useTheme();
   const status = useStatus();
-  const uploading = status.dataFlowStatus?.uploading;
-  const downloading = status.dataFlowStatus?.downloading;
-  const last = status.lastSyncedAt;
+  const [pending, setPending] = useState<number | null>(null);
+  const flow = status.dataFlowStatus;
+  const error = flow?.downloadError ?? flow?.uploadError;
 
-  let text = 'Offline: changes are saved on this device and upload when online.';
+  // Pending upload count, refreshed whenever the status changes.
+  useEffect(() => {
+    pendingUploadCount().then(setPending).catch(() => setPending(null));
+  }, [status]);
+
+  let icon = '📴';
+  let text = 'Not connected: changes are saved on this device and upload when connected.';
+  let color = theme.colors.onSurfaceVariant;
   if (status.connected) {
-    text = uploading ? 'Uploading changes…' : downloading ? 'Downloading…' : `Synced${last ? ` · ${last.toLocaleString()}` : ''}`;
+    icon = '☁️';
+    color = theme.colors.primary;
+    text = flow?.uploading ? 'Uploading changes…' : flow?.downloading ? 'Downloading…'
+      : `Synced${status.lastSyncedAt ? ` · ${status.lastSyncedAt.toLocaleString()}` : ''}`;
+  } else if (status.connecting) {
+    icon = '🔄';
+    text = 'Connecting to sync server…';
   }
+
   return (
-    <Text variant="bodySmall" style={[styles.status, { color: status.connected ? theme.colors.primary : theme.colors.onSurfaceVariant }]}>
-      {status.connected ? '☁️ ' : '📴 '}{text}
-    </Text>
+    <View style={styles.statusBox}>
+      <Text variant="bodySmall" style={[styles.status, { color }]}>{icon} {text}</Text>
+      {!!pending && <Text variant="bodySmall" style={styles.status}>{pending} change(s) waiting to upload</Text>}
+      {!!error && !status.connected && (
+        <Text variant="bodySmall" selectable style={[styles.status, { color: theme.colors.error }]}>
+          Sync error: {String(error.message ?? error).slice(0, 300)}
+        </Text>
+      )}
+      {!status.connected && (
+        <Button compact icon="refresh" onPress={() => reconnect()}>Reconnect</Button>
+      )}
+    </View>
   );
 }
 
@@ -69,8 +92,8 @@ export function DataActions() {
       <Button mode="contained-tonal" icon="cloud-download" loading={busy === 'download'} disabled={!!busy} onPress={handleRedownload} style={styles.btn}>
         Descarregar dados da nuvem
       </Button>
-      <Button mode="outlined" icon="database-export" loading={busy === 'export'} disabled={!!busy} onPress={() => run('export', exportDataAsJson)} style={styles.btn}>
-        Exportar backup (JSON)
+      <Button mode="outlined" icon="microsoft-excel" loading={busy === 'export'} disabled={!!busy} onPress={() => run('export', exportDataAsExcel)} style={styles.btn}>
+        Exportar para Excel
       </Button>
       <Button mode="contained-tonal" icon="update" loading={busy === 'update'} disabled={!!busy} onPress={handleUpdate} style={[styles.btn, { marginBottom: 80 }]}>
         {Platform.OS === 'web' ? 'Reload app' : 'Check for App Updates'}
@@ -81,6 +104,7 @@ export function DataActions() {
 
 const styles = StyleSheet.create({
   container: { marginTop: 16 },
-  status: { textAlign: 'center', marginBottom: 4 },
+  statusBox: { alignItems: 'center', marginBottom: 4 },
+  status: { textAlign: 'center', marginBottom: 2 },
   btn: { marginTop: 12 },
 });

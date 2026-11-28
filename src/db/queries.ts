@@ -398,16 +398,3 @@ export const deleteReminder = async (id: string) => {
   }
   await powerSync.execute('DELETE FROM reminders WHERE id = ?', [id]);
 };
-
-// --- Export ----------------------------------------------------------------
-
-const EXPORT_TABLES = ['vehicles', 'refueling_events', 'maintenance_events', 'service_items', 'accessories', 'expenses', 'reminders'] as const;
-
-/** Full snapshot of the local database, for the user's own backups. */
-export const exportAllData = async () => {
-  const tables: Record<string, unknown[]> = {};
-  for (const t of EXPORT_TABLES) {
-    tables[t] = await powerSync.getAll(`SELECT * FROM ${t}`);
-  }
-  return { exported_at: new Date().toISOString(), tables };
-};
