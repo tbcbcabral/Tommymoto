@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Bike, Car } from 'lucide-react-native';
+import { Motorbike, Car } from 'lucide-react-native';
 import type { Vehicle } from '../db/queries';
 import { usePhotoUrl } from '../lib/photos';
 import { vehicleDisplayName } from '../lib/logs';
@@ -14,7 +14,7 @@ const specLine = (v: Vehicle) => [`${v.make} ${v.model}`, v.year, v.default_fuel
 export type VehicleFigures = { odometer: number; avgL100km: number; logCount: number; lastLog?: string };
 
 function VehicleGlyph({ v, size }: { v: Vehicle; size: number }) {
-  const Icon = isCar(v) ? Car : Bike;
+  const Icon = isCar(v) ? Car : Motorbike;
   return <Icon size={size} color={isCar(v) ? colors.service : colors.accent} strokeWidth={1.6} />;
 }
 

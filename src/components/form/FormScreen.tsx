@@ -1,6 +1,6 @@
 // Shared shell and fields for the add/edit entry screens.
 import { ReactNode, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput as RNTextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput as RNTextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
@@ -9,6 +9,9 @@ import { isValidISODate, sanitizeIntInput, todayISO } from '../../lib/forms';
 import { formatNumber } from '../../lib/utils';
 import { colors, fonts, radius, type } from '../../theme';
 import { Chip, PrimaryButton, Screen } from '../ui';
+
+// Browsers draw their own focus ring inside our already-highlighted boxes; hide it.
+export const noWebOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null;
 
 export type EntryKind = 'refuel' | 'maintenance' | 'accessory' | 'expense';
 
@@ -114,7 +117,7 @@ export function BigNumberField({ label, value, onChangeText, keyboardType = 'dec
           placeholderTextColor={colors.border}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          style={{ fontFamily: fonts.display, fontSize: size, color: colors.text, padding: 0, fontVariant: ['tabular-nums'] }}
+          style={[{ fontFamily: fonts.display, fontSize: size, color: colors.text, padding: 0, fontVariant: ['tabular-nums'] }, noWebOutline]}
         />
       </View>
       {right}
@@ -180,7 +183,7 @@ export function DateField({ value, onChange }: { value: string; onChange: (v: st
           accessibilityLabel="Date, year-month-day"
           placeholder="YYYY-MM-DD"
           placeholderTextColor={colors.muted}
-          style={[styles.dateInput, invalid && { borderColor: colors.danger }]}
+          style={[styles.dateInput, noWebOutline, invalid && { borderColor: colors.danger }]}
         />
       </View>
     </View>
@@ -200,5 +203,5 @@ const styles = StyleSheet.create({
   body: { flexGrow: 1, padding: 20, paddingTop: 10, gap: 14 },
   footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 18, borderTopWidth: 1, borderTopColor: '#1E2228', backgroundColor: colors.bg },
   big: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  dateInput: { flex: 1, height: 36, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, color: colors.text, fontFamily: fonts.semibold, fontSize: 13 },
+  dateInput: { flex: 1, minWidth: 0, width: 0, height: 36, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, color: colors.text, fontFamily: fonts.semibold, fontSize: 13 },
 });

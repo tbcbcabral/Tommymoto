@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { Bike, Car, Settings, TriangleAlert, Plus } from 'lucide-react-native';
+import { Motorbike, Car, Settings, TriangleAlert, Plus } from 'lucide-react-native';
 import { useVehicleList, useAllLogs, useReminders } from '@/hooks/useData';
 import { useSelectedVehicle } from '@/hooks/useSelectedVehicle';
 import { computeVehicleStats, evaluateReminder } from '../../lib/stats';
@@ -29,7 +29,7 @@ function VehicleHero({ vehicle, vehicles, odometer, lastRefuel, onSelect }: {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={styles.avatar}>
           {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" />
-            : isCar ? <Car size={28} color={colors.accent} /> : <Bike size={28} color={colors.accent} />}
+            : isCar ? <Car size={28} color={colors.accent} /> : <Motorbike size={28} color={colors.accent} />}
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={type.h2} numberOfLines={1}>{vehicleDisplayName(vehicle)}</Text>
@@ -117,7 +117,7 @@ export default function DashboardScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         {!loading && !vehicle && (
           <Card style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
-            <Bike size={44} color={colors.accent} />
+            <Motorbike size={44} color={colors.accent} />
             <Text style={type.h2}>No vehicles yet</Text>
             <Text style={[type.small, { textAlign: 'center' }]}>Add your first vehicle. If you already have data in the cloud, it appears here once it syncs.</Text>
             <PrimaryButton label="Add vehicle" icon={<Plus size={18} color={colors.onAccent} />} onPress={() => router.push('/add-vehicle')} />

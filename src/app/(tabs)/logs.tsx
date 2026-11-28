@@ -13,6 +13,7 @@ import { formatNumber } from '../../lib/utils';
 import { colors, fonts, radius, type } from '../../theme';
 import { CategoryIcon, Chip, GhostButton, Screen, ScreenHeader, s as ui } from '../../components/ui';
 import { VehicleSwitcher } from '../../components/VehicleSwitcher';
+import { noWebOutline } from '../../components/form/FormScreen';
 
 const EDIT_ROUTE = {
   refuel: '/add-refuel',
@@ -116,7 +117,7 @@ export default function LogsScreen() {
             placeholder="Search station, garage, service…"
             placeholderTextColor={colors.muted}
             accessibilityLabel="Search logs"
-            style={styles.searchInput}
+            style={[styles.searchInput, noWebOutline]}
           />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>

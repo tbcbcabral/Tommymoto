@@ -30,8 +30,9 @@ A personal, offline-first log for my vehicles: refuels, maintenance, accessories
 
 | Path | What |
 | --- | --- |
-| `src/app/` | Screens (Expo Router). `(tabs)/` holds the main tabs; `add-*.tsx` are the add/edit forms. |
-| `src/components/` | Shared UI: form building blocks, dashboard tiles, add-log button. |
+| `src/app/` | Screens (Expo Router). `(tabs)/`: Home, Logs, Reminders, Garage plus the centre + button; `add-*.tsx` are the entry forms (one New entry screen with Refuel/Service/Gear/Other tabs). |
+| `src/theme.ts` | Design tokens (dark graphite + orange), fonts, Paper and navigation themes. |
+| `src/components/` | Shared UI (`ui.tsx`: cards, chips, buttons, category icons), entry-form shell and fields, vehicle cards, settings list. |
 | `src/db/queries.ts` | All reads and writes to the local database. |
 | `src/hooks/useData.ts` | Reactive queries (screens update live as data syncs). |
 | `src/lib/logs.ts`, `stats.ts` | Pure functions: unified log list, statistics, reminder status. |
