@@ -33,12 +33,14 @@ jobs:
       # Installed APKs listen on their build channel (see eas.json: "preview" / "production"),
       # not on the git branch name that `--auto` would publish to.
       - name: Publish EAS Update (production channel)
+        continue-on-error: true
         run: eas update --channel production --message "$COMMIT_MSG"
         env:
           CI: 1
           COMMIT_MSG: ${{ github.event.head_commit.message }}
 
       - name: Publish EAS Update (preview channel)
+        continue-on-error: true
         run: eas update --channel preview --message "$COMMIT_MSG"
         env:
           CI: 1
