@@ -398,3 +398,22 @@ export const deleteReminder = async (id: string) => {
   }
   await powerSync.execute('DELETE FROM reminders WHERE id = ?', [id]);
 };
+
+// --- Odometer sanity check --------------------------------------------------
+
+/**
+ * Readings just before and after `date` for a vehicle (refuels and maintenance),
+ * ignoring the record being edited. Used to catch typos like an extra digit.
+ */
+export const getOdometerNeighbors = async (vehicleId: string, date: string, excludeId?: string) => {
+  const rows = await powerSync.getAll<{ date: string; odometer: number }>(
+    `SELECT date, odometer FROM (
+       SELECT id, date, odometer FROM refueling_events WHERE vehicle_id = ?
+       UNION ALL SELECT id, date, odometer FROM maintenance_events WHERE vehicle_id = ?
+     ) WHERE odometer > 0 AND id != ? ORDER BY date, odometer`,
+    [vehicleId, vehicleId, excludeId ?? '']
+  );
+  const before = rows.filter(r => r.date <= date).at(-1) ?? null;
+  const after = rows.find(r => r.date > date) ?? null;
+  return { before, after };
+};

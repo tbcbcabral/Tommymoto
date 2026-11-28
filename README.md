@@ -39,6 +39,8 @@ A personal, offline-first log for my vehicles: refuels, maintenance, accessories
 | `supabase/schema.sql` | Database schema, RLS, publication and storage policies. |
 | `supabase/powersync-sync-rules.yaml` | Sync rules deployed on the PowerSync instance. |
 
+**PowerSync instance settings that must stay in place:** client auth uses the Supabase JWKS with `additional_audiences: ["authenticated"]` (Supabase tokens carry `aud: authenticated`; without it every download connection fails with `PSYNC_S2105`), and Postgres needs the `powersync` publication from `supabase/schema.sql`.
+
 ## Development
 
 ```bash

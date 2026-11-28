@@ -9,6 +9,7 @@ import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker
 import { PhotoField } from '../components/form/PhotoField';
 import { todayISO, isValidISODate, sanitizeDecimalInput, sanitizeIntInput, parseDecimal, routeId } from '../lib/forms';
 import { preparePhotoForSave } from '../lib/photos';
+import { confirmOdometer } from '../lib/odometer';
 import { showAlert } from '../lib/dialogs';
 
 const FUEL_TYPES = ['Petrol', 'Diesel'];
@@ -67,6 +68,8 @@ export default function AddRefuelScreen() {
       showAlert('Error', 'Please enter a valid date (YYYY-MM-DD).');
       return;
     }
+
+    if (!(await confirmOdometer(selectedId, date, odoN, isEditing ? stripLogPrefix(logId) : undefined))) return;
 
     setSaving(true);
     try {

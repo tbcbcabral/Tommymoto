@@ -10,6 +10,7 @@ import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker
 import { PhotoField } from '../components/form/PhotoField';
 import { todayISO, isValidISODate, sanitizeDecimalInput, sanitizeIntInput, parseDecimal, routeId } from '../lib/forms';
 import { preparePhotoForSave } from '../lib/photos';
+import { confirmOdometer } from '../lib/odometer';
 import { canonicalServiceName, mergeServiceNames } from '../lib/services';
 import { showAlert } from '../lib/dialogs';
 
@@ -75,6 +76,8 @@ export default function AddMaintenanceScreen() {
         price: parseDecimal(it.price) || 0,
         note: it.note.trim(),
       }));
+
+    if (!(await confirmOdometer(selectedId, date, odoN, isEditing ? stripLogPrefix(logId) : undefined))) return;
 
     setSaving(true);
     try {
