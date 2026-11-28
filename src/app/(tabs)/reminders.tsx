@@ -9,6 +9,7 @@ import { canonicalServiceName, mergeServiceNames } from '../../lib/services';
 import { evaluateReminder } from '../../lib/stats';
 import { sanitizeIntInput } from '../../lib/forms';
 import { VehiclePicker, SuggestionChips } from '../../components/form/VehiclePicker';
+import { PushNotificationsCard } from '../../components/PushNotificationsCard';
 
 type Mode = 'odo' | 'time' | 'both';
 type Draft = {
@@ -110,6 +111,7 @@ export default function RemindersScreen() {
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
+        <PushNotificationsCard />
         <Title style={styles.header}>Active Reminders</Title>
 
         {evaluated.length === 0 ? (
