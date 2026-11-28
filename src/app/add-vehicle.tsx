@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { TextInput, Text, SegmentedButtons } from 'react-native-paper';
+import { TextInput, SegmentedButtons } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addVehicle, getVehicle, updateVehicle } from '../db/queries';
-import { FormScreen, SaveButton, formStyles } from '../components/form/FormScreen';
+import { FormScreen, FieldLabel, formStyles } from '../components/form/FormScreen';
 import { PhotoField } from '../components/form/PhotoField';
 import { routeId, sanitizeIntInput } from '../lib/forms';
 import { preparePhotoForSave } from '../lib/photos';
@@ -70,15 +70,20 @@ export default function AddVehicleScreen() {
   };
 
   return (
-    <FormScreen>
-      <PhotoField value={photoUri} onChange={setPhotoUri} kind="vehicle" size={100} />
-      <TextInput label="Make *" value={make} onChangeText={setMake} style={formStyles.input} />
-      <TextInput label="Model *" value={model} onChangeText={setModel} style={formStyles.input} />
-      <TextInput label="License plate (XX-XX-XX)" value={licensePlate} onChangeText={t => setLicensePlate(formatPlate(t))} autoCapitalize="characters" style={formStyles.input} />
-      <TextInput label="Year" value={year} onChangeText={t => setYear(sanitizeIntInput(t).slice(0, 4))} keyboardType="number-pad" style={formStyles.input} />
-      <TextInput label="Alias (nickname)" value={alias} onChangeText={setAlias} style={formStyles.input} />
+    <FormScreen
+      title={isEditing ? 'Edit vehicle' : 'New vehicle'}
+      saveLabel={isEditing ? 'Save changes' : 'Save vehicle'}
+      onSave={handleSave}
+      saving={saving}
+    >
+      <PhotoField value={photoUri} onChange={setPhotoUri} kind="vehicle" />
+      <TextInput mode="outlined" label="Make *" value={make} onChangeText={setMake} style={formStyles.input} />
+      <TextInput mode="outlined" label="Model *" value={model} onChangeText={setModel} style={formStyles.input} />
+      <TextInput mode="outlined" label="License plate (XX-XX-XX)" value={licensePlate} onChangeText={t => setLicensePlate(formatPlate(t))} autoCapitalize="characters" style={formStyles.input} />
+      <TextInput mode="outlined" label="Year" value={year} onChangeText={t => setYear(sanitizeIntInput(t).slice(0, 4))} keyboardType="number-pad" style={formStyles.input} />
+      <TextInput mode="outlined" label="Alias (nickname)" value={alias} onChangeText={setAlias} style={formStyles.input} />
 
-      <Text style={formStyles.label}>Default fuel type</Text>
+      <FieldLabel>Usual fuel</FieldLabel>
       <SegmentedButtons
         value={fuelType}
         onValueChange={setFuelType}
@@ -86,7 +91,6 @@ export default function AddVehicleScreen() {
         style={formStyles.input}
       />
 
-      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save vehicle'} />
     </FormScreen>
   );
 }

@@ -2,6 +2,7 @@
 // Screens use these directly; react-native-paper components get them via paperTheme.
 import { MD3DarkTheme, configureFonts } from 'react-native-paper';
 import { DarkTheme as NavDarkTheme } from 'expo-router';
+import type { TextStyle } from 'react-native';
 
 export const colors = {
   bg: '#0F1114',
@@ -52,13 +53,13 @@ export const fonts = {
 export const type = {
   title: { fontFamily: fonts.displayBold, fontSize: 26, letterSpacing: -0.5, color: colors.text },
   h2: { fontFamily: fonts.displayBold, fontSize: 20, color: colors.text },
-  section: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1, textTransform: 'uppercase' as const, color: colors.muted },
+  section: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1, textTransform: 'uppercase', color: colors.muted },
   body: { fontFamily: fonts.body, fontSize: 15, color: colors.text },
   strong: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
   small: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
   label: { fontFamily: fonts.semibold, fontSize: 12, color: colors.muted },
-  number: { fontFamily: fonts.display, fontVariant: ['tabular-nums' as const] },
-} as const;
+  number: { fontFamily: fonts.display, fontVariant: ['tabular-nums'] },
+} satisfies Record<string, TextStyle>;
 
 export const paperTheme = {
   ...MD3DarkTheme,

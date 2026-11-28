@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { TextInput, Text } from 'react-native-paper';
+import { TextInput} from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addExpense, getExpense, updateExpense, stripLogPrefix } from '../db/queries';
 import { useFormVehicle } from '../hooks/useFormVehicle';
-import { FormScreen, NoVehiclesMessage, DateField, SaveButton, formStyles } from '../components/form/FormScreen';
+import { FormScreen, NoVehiclesMessage, DateField, BigNumberField, FieldLabel, formStyles } from '../components/form/FormScreen';
 import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker';
 import { PhotoField } from '../components/form/PhotoField';
 import { todayISO, isValidISODate, sanitizeDecimalInput, parseDecimal, routeId } from '../lib/forms';
@@ -74,15 +74,21 @@ export default function AddExpenseScreen() {
   const types = EXPENSE_TYPES.includes(expenseType) ? EXPENSE_TYPES : [...EXPENSE_TYPES, expenseType];
 
   return (
-    <FormScreen>
+    <FormScreen
+      title={isEditing ? 'Edit expense' : 'New entry'}
+      kind={isEditing ? undefined : 'expense'}
+      vehicleId={selectedId}
+      saveLabel={isEditing ? 'Save changes' : 'Save expense'}
+      onSave={handleSave}
+      saving={saving}
+    >
       <VehiclePicker vehicles={vehicles} selectedId={selectedId} onSelect={v => setSelectedId(v.id)} />
       <DateField value={date} onChange={setDate} />
-      <Text style={formStyles.label}>Expense Type</Text>
+      <FieldLabel>Type</FieldLabel>
       <SuggestionChips values={types} onPick={setExpenseType} selected={expenseType} />
-      <TextInput label="Amount (€) *" value={price} onChangeText={t => setPrice(sanitizeDecimalInput(t))} keyboardType="decimal-pad" style={formStyles.input} />
-      <TextInput label="Notes (optional)" value={notes} onChangeText={setNotes} style={formStyles.input} />
+      <BigNumberField label="Amount (€)" value={price} onChangeText={t => setPrice(sanitizeDecimalInput(t))} />
+      <TextInput mode="outlined" label="Notes (optional)" value={notes} onChangeText={setNotes} style={formStyles.input} />
       <PhotoField value={receiptUri} onChange={setReceiptUri} />
-      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save expense'} />
     </FormScreen>
   );
 }

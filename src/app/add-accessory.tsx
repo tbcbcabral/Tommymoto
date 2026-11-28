@@ -3,7 +3,7 @@ import { TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addAccessory, getAccessory, updateAccessory, getUniqueValues, stripLogPrefix } from '../db/queries';
 import { useFormVehicle } from '../hooks/useFormVehicle';
-import { FormScreen, NoVehiclesMessage, DateField, SaveButton, formStyles } from '../components/form/FormScreen';
+import { FormScreen, NoVehiclesMessage, DateField, BigNumberField, formStyles } from '../components/form/FormScreen';
 import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker';
 import { PhotoField } from '../components/form/PhotoField';
 import { todayISO, isValidISODate, sanitizeDecimalInput, parseDecimal, routeId } from '../lib/forms';
@@ -73,15 +73,21 @@ export default function AddAccessoryScreen() {
   if (!loading && vehicles.length === 0) return <NoVehiclesMessage />;
 
   return (
-    <FormScreen>
+    <FormScreen
+      title={isEditing ? 'Edit gear' : 'New entry'}
+      kind={isEditing ? undefined : 'accessory'}
+      vehicleId={selectedId}
+      saveLabel={isEditing ? 'Save changes' : 'Save gear'}
+      onSave={handleSave}
+      saving={saving}
+    >
       <VehiclePicker vehicles={vehicles} selectedId={selectedId} onSelect={v => setSelectedId(v.id)} />
-      <TextInput label="Accessory name *" value={name} onChangeText={setName} style={formStyles.input} />
-      <TextInput label="Price (€) *" value={price} onChangeText={t => setPrice(sanitizeDecimalInput(t))} keyboardType="decimal-pad" style={formStyles.input} />
-      <TextInput label="Shop" value={shop} onChangeText={setShop} style={formStyles.input} />
+      <BigNumberField label="Price (€)" value={price} onChangeText={t => setPrice(sanitizeDecimalInput(t))} />
+      <TextInput mode="outlined" label="What did you buy?" value={name} onChangeText={setName} style={formStyles.input} />
+      <TextInput mode="outlined" label="Shop" value={shop} onChangeText={setShop} style={formStyles.input} />
       <SuggestionChips values={shops} onPick={setShop} selected={shop} />
       <DateField value={date} onChange={setDate} />
       <PhotoField value={receiptUri} onChange={setReceiptUri} />
-      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save accessory'} />
     </FormScreen>
   );
 }

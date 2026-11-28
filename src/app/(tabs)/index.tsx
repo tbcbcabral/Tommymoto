@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
@@ -77,10 +77,9 @@ export default function DashboardScreen() {
 
   const vehicleLogs = useMemo(() => logs.filter(l => l.vehicle_id === vehicleId), [logs, vehicleId]);
   const allTime = useMemo(() => computeVehicleStats(vehicleLogs), [vehicleLogs]);
-  const year = useMemo(() => {
-    const cutoff = new Date(Date.now() - YEAR_MS).toISOString().slice(0, 10);
-    return computeVehicleStats(vehicleLogs.filter(l => l.date >= cutoff));
-  }, [vehicleLogs]);
+  // Start of the rolling 12-month window, fixed when the screen mounts.
+  const [cutoff] = useState(() => new Date(Date.now() - YEAR_MS).toISOString().slice(0, 10));
+  const year = useMemo(() => computeVehicleStats(vehicleLogs.filter(l => l.date >= cutoff)), [vehicleLogs, cutoff]);
 
   const due = useMemo(() =>
     allReminders

@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
-import { View, StyleSheet} from 'react-native';
-import { TextInput, useTheme, Switch, Text, SegmentedButtons } from 'react-native-paper';
+import { View, StyleSheet, Pressable, Text } from 'react-native';
+import { TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addRefuelingEvent, getRefuelingEvent, updateRefuelingEvent, getUniqueValues, stripLogPrefix } from '../db/queries';
 import { useFormVehicle } from '../hooks/useFormVehicle';
-import { FormScreen, NoVehiclesMessage, DateField, SaveButton, formStyles } from '../components/form/FormScreen';
+import { FormScreen, NoVehiclesMessage, DateField, BigNumberField, OdometerField, FieldLabel, formStyles } from '../components/form/FormScreen';
+import { Chip } from '../components/ui';
+import { colors, fonts, radius, type } from '../theme';
 import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker';
 import { PhotoField } from '../components/form/PhotoField';
-import { todayISO, isValidISODate, sanitizeDecimalInput, sanitizeIntInput, parseDecimal, routeId } from '../lib/forms';
+import { todayISO, isValidISODate, sanitizeDecimalInput, parseDecimal, routeId } from '../lib/forms';
 import { preparePhotoForSave } from '../lib/photos';
 import { confirmOdometer } from '../lib/odometer';
 import { showAlert } from '../lib/dialogs';
@@ -15,7 +17,6 @@ import { showAlert } from '../lib/dialogs';
 const FUEL_TYPES = ['Petrol', 'Diesel'];
 
 export default function AddRefuelScreen() {
-  const theme = useTheme();
   const params = useLocalSearchParams<{ logId?: string; vehicleId?: string }>();
   const logId = routeId(params.logId);
   const isEditing = !!logId;
@@ -101,43 +102,73 @@ export default function AddRefuelScreen() {
 
   if (!loading && vehicles.length === 0) return <NoVehiclesMessage />;
 
+  const litersN = parseDecimal(liters);
+  const priceN = parseDecimal(totalPrice);
+  const perLitre = litersN > 0 && priceN > 0 ? priceN / litersN : 0;
+
   return (
-    <FormScreen>
+    <FormScreen
+      title={isEditing ? 'Edit refuel' : 'New entry'}
+      kind={isEditing ? undefined : 'refuel'}
+      vehicleId={selectedId}
+      saveLabel={isEditing ? 'Save changes' : 'Save refuel'}
+      onSave={handleSave}
+      saving={saving}
+    >
       <VehiclePicker
         vehicles={vehicles}
         selectedId={selectedId}
         onSelect={v => { setSelectedId(v.id); if (v.default_fuel_type) setFuelType(v.default_fuel_type); }}
+        label=""
       />
-
       <DateField value={date} onChange={setDate} />
-      <TextInput label="Liters *" value={liters} onChangeText={t => setLiters(sanitizeDecimalInput(t))} keyboardType="decimal-pad" style={formStyles.input} />
-      <TextInput label="Total price paid (€) *" value={totalPrice} onChangeText={t => setTotalPrice(sanitizeDecimalInput(t))} keyboardType="decimal-pad" style={formStyles.input} />
-      <TextInput label="Odometer (km) *" value={odometer} onChangeText={t => setOdometer(sanitizeIntInput(t))} keyboardType="number-pad" style={formStyles.input} />
 
-      <Text style={formStyles.label}>Fuel type</Text>
-      <SegmentedButtons
-        value={fuelType}
-        onValueChange={setFuelType}
-        buttons={FUEL_TYPES.map(f => ({ value: f, label: f }))}
-        style={formStyles.input}
-      />
-      <TextInput label="Petrol station brand" value={stationBrand} onChangeText={setStationBrand} style={formStyles.input} />
-      <SuggestionChips values={brands} onPick={setStationBrand} selected={stationBrand} />
-
-      <View style={styles.switchContainer}>
-        <Text>Full tank?</Text>
-        <Switch value={isFullTank} onValueChange={setIsFullTank} color={theme.colors.primary} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <BigNumberField label="Litres" value={liters} onChangeText={t => setLiters(sanitizeDecimalInput(t))} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <BigNumberField label="Total paid (€)" value={totalPrice} onChangeText={t => setTotalPrice(sanitizeDecimalInput(t))} />
+        </View>
       </View>
-      <Text style={styles.hint}>Used to calculate average fuel consumption.</Text>
+      {perLitre > 0 && (
+        <Text style={[type.small, { textAlign: 'center', marginTop: -6 }]}>
+          = <Text style={{ fontFamily: fonts.semibold, color: colors.text }}>{perLitre.toFixed(3)} €/L</Text> · calculated
+        </Text>
+      )}
+
+      <OdometerField value={odometer} onChange={setOdometer} vehicleId={selectedId} date={date} excludeId={isEditing ? stripLogPrefix(logId) : undefined} />
+
+      <Pressable onPress={() => setIsFullTank(v => !v)} accessibilityRole="switch" accessibilityState={{ checked: isFullTank }} style={styles.toggleRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={type.strong}>Filled to the top</Text>
+          <Text style={type.small}>Needed to calculate consumption</Text>
+        </View>
+        <View style={[styles.switch, isFullTank && { backgroundColor: colors.accent, alignItems: 'flex-end' }]}>
+          <View style={[styles.knob, isFullTank && { backgroundColor: colors.onAccent }]} />
+        </View>
+      </Pressable>
+
+      <View style={{ gap: 8 }}>
+        <FieldLabel>Fuel</FieldLabel>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {FUEL_TYPES.map(f => <Chip key={f} label={f} selected={fuelType === f} onPress={() => setFuelType(f)} />)}
+        </View>
+      </View>
+
+      <View style={{ gap: 8 }}>
+        <FieldLabel>Station</FieldLabel>
+        <SuggestionChips values={brands.slice(0, 8)} onPick={setStationBrand} selected={stationBrand} />
+        <TextInput mode="outlined" dense placeholder="Or type a station" value={stationBrand} onChangeText={setStationBrand} style={formStyles.input} />
+      </View>
 
       <PhotoField value={photoUri} onChange={setPhotoUri} />
-
-      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save refuel log'} />
     </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  switchContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12 },
-  hint: { fontSize: 12, opacity: 0.5, marginBottom: 8 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, paddingHorizontal: 14, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  switch: { width: 52, height: 32, borderRadius: 16, padding: 3, backgroundColor: colors.chip, alignItems: 'flex-start' },
+  knob: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.muted },
 });

@@ -1,5 +1,6 @@
-import { ScrollView, StyleSheet } from 'react-native';
-import { Chip, Text } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Chip } from '../ui';
+import { type } from '../../theme';
 import type { Vehicle } from '../../db/queries';
 import { vehicleDisplayName } from '../../lib/logs';
 
@@ -13,12 +14,10 @@ type Props = {
 export function VehiclePicker({ vehicles, selectedId, onSelect, label = 'Select Vehicle' }: Props) {
   return (
     <>
-      {!!label && <Text style={styles.label}>{label}</Text>}
+      {!!label && <Text style={[type.label, { paddingLeft: 4, marginBottom: 8 }]}>{label}</Text>}
       <ChipRow>
         {vehicles.map(v => (
-          <Chip key={v.id} selected={selectedId === v.id} onPress={() => onSelect(v)} style={styles.chip}>
-            {vehicleDisplayName(v)}
-          </Chip>
+          <Chip key={v.id} label={vehicleDisplayName(v)} selected={selectedId === v.id} onPress={() => onSelect(v)} />
         ))}
       </ChipRow>
     </>
@@ -39,9 +38,7 @@ export function SuggestionChips({ values, onPick, selected }: { values: string[]
   return (
     <ChipRow>
       {values.map(v => (
-        <Chip key={v} onPress={() => onPick(v)} selected={selected === v} style={styles.chip} compact>
-          {v}
-        </Chip>
+        <Chip key={v} label={v} onPress={() => onPick(v)} selected={selected === v} />
       ))}
     </ChipRow>
   );
@@ -49,7 +46,7 @@ export function SuggestionChips({ values, onPick, selected }: { values: string[]
 
 const styles = StyleSheet.create({
   label: { marginBottom: 8, opacity: 0.7 },
-  scroll: { flexGrow: 0, marginBottom: 12 },
-  content: { alignItems: 'center', paddingVertical: 4 },
+  scroll: { flexGrow: 0 },
+  content: { alignItems: 'center', paddingVertical: 2, gap: 8 },
   chip: { marginRight: 8, alignSelf: 'flex-start' },
 });

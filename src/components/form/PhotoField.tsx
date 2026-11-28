@@ -1,17 +1,19 @@
-import { StyleSheet, View } from 'react-native';
-import { Avatar, Button } from 'react-native-paper';
+import { Pressable, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { Camera, X } from 'lucide-react-native';
 import { usePhotoUrl } from '../../lib/photos';
+import { colors, fonts, radius } from '../../theme';
 
 type Props = {
   value: string;
   onChange: (uri: string) => void;
-  /** "receipt" shows a receipt icon; "vehicle" a camera and a 4:3 crop. */
+  /** "receipt" is optional proof of purchase; "vehicle" uses a 4:3 crop. */
   kind?: 'receipt' | 'vehicle';
-  size?: number;
 };
 
-export function PhotoField({ value, onChange, kind = 'receipt', size = 80 }: Props) {
+/** Dashed "add photo" tile; shows a preview with a remove button once set. */
+export function PhotoField({ value, onChange, kind = 'receipt' }: Props) {
   const url = usePhotoUrl(value);
 
   const pick = async () => {
@@ -24,23 +26,30 @@ export function PhotoField({ value, onChange, kind = 'receipt', size = 80 }: Pro
     if (!result.canceled) onChange(result.assets[0].uri);
   };
 
-  const noun = kind === 'vehicle' ? 'Photo' : 'Receipt Photo';
-  return (
-    <View style={styles.container}>
-      {url ? (
-        <Avatar.Image size={size} source={{ uri: url }} />
-      ) : (
-        <Avatar.Icon size={size} icon={kind === 'vehicle' ? 'camera' : 'receipt'} />
-      )}
-      <View style={styles.row}>
-        <Button onPress={pick}>{value ? `Change ${noun}` : `Add ${noun}`}</Button>
-        {!!value && <Button onPress={() => onChange('')}>Remove</Button>}
+  if (url) {
+    return (
+      <View style={{ borderRadius: radius.lg, overflow: 'hidden', height: kind === 'vehicle' ? 180 : 160, backgroundColor: colors.surface }}>
+        <Pressable onPress={pick} accessibilityRole="button" accessibilityLabel="Change photo" style={{ flex: 1 }}>
+          <Image source={{ uri: url }} style={{ flex: 1 }} contentFit="cover" />
+        </Pressable>
+        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Remove photo"
+          style={{ position: 'absolute', top: 8, right: 8, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(15,17,20,0.8)', alignItems: 'center', justifyContent: 'center' }}>
+          <X size={18} color={colors.text} />
+        </Pressable>
       </View>
-    </View>
+    );
+  }
+
+  return (
+    <Pressable onPress={pick} accessibilityRole="button"
+      style={({ pressed }) => ({
+        height: kind === 'vehicle' ? 120 : 52, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: '#3A404A',
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: pressed ? colors.surface : 'transparent',
+      })}>
+      <Camera size={18} color={colors.textSoft} />
+      <Text style={{ fontFamily: fonts.semibold, fontSize: 14, color: colors.textSoft }}>
+        {kind === 'vehicle' ? 'Add a photo of the vehicle' : 'Photo of receipt (optional)'}
+      </Text>
+    </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { alignItems: 'center', marginVertical: 16 },
-  row: { flexDirection: 'row' },
-});

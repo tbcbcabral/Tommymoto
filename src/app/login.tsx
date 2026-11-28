@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Button, TextInput, Text, Surface } from 'react-native-paper';
 import { useAuthStore } from '../lib/store';
+import { colors, fonts } from '../theme';
 import { useRouter } from 'expo-router';
 import { showAlert } from '../lib/dialogs';
 
@@ -64,12 +65,14 @@ export default function Login() {
 
   return (
     <Surface style={styles.container}>
-      <Text variant="headlineMedium" style={styles.title}>Tommymoto</Text>
+      <Text style={styles.title}>Tommymoto</Text>
+      <Text style={styles.subtitle}>Your vehicles, refuels and services</Text>
 
       {/* Credentials form container configured for Android/Bitwarden autofill */}
       <View style={styles.formContainer}>
         <View style={styles.verticallySpaced}>
           <TextInput
+            mode="outlined"
             label="Email"
             left={<TextInput.Icon icon="email" />}
             onChangeText={(text) => setEmail(text)}
@@ -87,6 +90,7 @@ export default function Login() {
         </View>
         <View style={styles.verticallySpaced}>
           <TextInput
+            mode="outlined"
             label="Password"
             left={<TextInput.Icon icon="lock" />}
             onChangeText={(text) => setPassword(text)}
@@ -128,13 +132,22 @@ export default function Login() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
+    padding: 24,
     justifyContent: 'center',
+    backgroundColor: colors.bg,
   },
   title: {
     textAlign: 'center',
-    marginBottom: 40,
-    fontWeight: 'bold',
+    fontFamily: fonts.displayBold,
+    fontSize: 34,
+    color: colors.text,
+  },
+  subtitle: {
+    textAlign: 'center',
+    marginBottom: 36,
+    marginTop: 4,
+    fontFamily: fonts.body,
+    color: colors.muted,
   },
   formContainer: {
     width: '100%',

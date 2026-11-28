@@ -5,10 +5,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { addMaintenanceEvent, getMaintenanceEvent, updateMaintenanceEvent, getUniqueValues, stripLogPrefix } from '../db/queries';
 import { formatNumber } from '../lib/utils';
 import { useFormVehicle } from '../hooks/useFormVehicle';
-import { FormScreen, NoVehiclesMessage, DateField, SaveButton, formStyles } from '../components/form/FormScreen';
+import { FormScreen, NoVehiclesMessage, DateField, OdometerField, FieldLabel, formStyles } from '../components/form/FormScreen';
 import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker';
 import { PhotoField } from '../components/form/PhotoField';
-import { todayISO, isValidISODate, sanitizeDecimalInput, sanitizeIntInput, parseDecimal, routeId } from '../lib/forms';
+import { todayISO, isValidISODate, sanitizeDecimalInput, parseDecimal, routeId } from '../lib/forms';
 import { preparePhotoForSave } from '../lib/photos';
 import { confirmOdometer } from '../lib/odometer';
 import { canonicalServiceName, mergeServiceNames } from '../lib/services';
@@ -19,7 +19,7 @@ const emptyItem = (): ItemDraft => ({ service_type: '', price: '', note: '' });
 
 export default function AddMaintenanceScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ logId?: string; vehicleId?: string }>();
+  const params = useLocalSearchParams<{ logId?: string; vehicleId?: string; service?: string }>();
   const logId = routeId(params.logId);
   const isEditing = !!logId;
   const { vehicles, loading, selectedId, setSelectedId } = useFormVehicle(routeId(params.vehicleId), isEditing);
@@ -28,7 +28,8 @@ export default function AddMaintenanceScreen() {
   const [garage, setGarage] = useState('');
   const [odometer, setOdometer] = useState('');
   const [receiptUri, setReceiptUri] = useState('');
-  const [items, setItems] = useState<ItemDraft[]>([emptyItem()]);
+  // "Mark done" on a reminder pre-fills its service.
+  const [items, setItems] = useState<ItemDraft[]>([{ ...emptyItem(), service_type: routeId(params.service) }]);
   const [garages, setGarages] = useState<string[]>([]);
   const [serviceTypes, setServiceTypes] = useState<string[]>([]);
   const [openMenu, setOpenMenu] = useState<number | null>(null);
@@ -112,17 +113,24 @@ export default function AddMaintenanceScreen() {
   const totalPrice = items.reduce((sum, it) => sum + (parseDecimal(it.price) || 0), 0);
 
   return (
-    <FormScreen>
+    <FormScreen
+      title={isEditing ? 'Edit service' : 'New entry'}
+      kind={isEditing ? undefined : 'maintenance'}
+      vehicleId={selectedId}
+      saveLabel={isEditing ? 'Save changes' : 'Save service'}
+      onSave={handleSave}
+      saving={saving}
+    >
       <VehiclePicker vehicles={vehicles} selectedId={selectedId} onSelect={v => setSelectedId(v.id)} />
 
       <DateField value={date} onChange={setDate} />
-      <TextInput label="Odometer (km) *" value={odometer} onChangeText={t => setOdometer(sanitizeIntInput(t))} keyboardType="number-pad" style={formStyles.input} />
-      <TextInput label="Garage name" value={garage} onChangeText={setGarage} style={formStyles.input} />
+      <OdometerField value={odometer} onChange={setOdometer} vehicleId={selectedId} date={date} excludeId={isEditing ? stripLogPrefix(logId) : undefined} />
+      <TextInput mode="outlined" label="Garage" value={garage} onChangeText={setGarage} style={formStyles.input} />
       <SuggestionChips values={garages} onPick={setGarage} selected={garage} />
 
       <PhotoField value={receiptUri} onChange={setReceiptUri} />
 
-      <Text style={[formStyles.label, { marginTop: 16 }]}>Service items & parts</Text>
+      <FieldLabel>What was done</FieldLabel>
       {items.map((item, index) => {
         const query = item.service_type.toLowerCase();
         const suggestions = serviceTypes.filter(t => t.toLowerCase().includes(query) && t !== item.service_type).slice(0, 5);
@@ -137,11 +145,12 @@ export default function AddMaintenanceScreen() {
                   style={{ marginTop: 50, maxWidth: 250 }}
                   anchor={
                     <TextInput
-                      label="Item (e.g. oil change)"
+                      mode="outlined"
+                      label="Service or part"
                       value={item.service_type}
                       onChangeText={val => { updateItem(index, 'service_type', val); setOpenMenu(index); }}
                       onFocus={() => setOpenMenu(index)}
-                      style={[formStyles.input, { marginBottom: 0 }]}
+                      style={formStyles.input}
                     />
                   }
                 >
@@ -151,11 +160,12 @@ export default function AddMaintenanceScreen() {
                 </Menu>
               </View>
               <TextInput
-                label="Price (€)"
+                mode="outlined"
+                label="€"
                 value={item.price}
                 onChangeText={val => updateItem(index, 'price', sanitizeDecimalInput(val))}
                 keyboardType="decimal-pad"
-                style={[formStyles.input, { flex: 1, marginBottom: 0 }]}
+                style={[formStyles.input, { flex: 1 }]}
               />
               {items.length > 1 && (
                 <IconButton
@@ -167,7 +177,7 @@ export default function AddMaintenanceScreen() {
                 />
               )}
             </View>
-            <TextInput label="Note (optional)" value={item.note} onChangeText={val => updateItem(index, 'note', val)} style={[formStyles.input, { marginBottom: 8 }]} />
+            <TextInput mode="outlined" dense label="Note (optional)" value={item.note} onChangeText={val => updateItem(index, 'note', val)} style={[formStyles.input, { marginTop: 6 }]} />
           </View>
         );
       })}
@@ -181,7 +191,6 @@ export default function AddMaintenanceScreen() {
         <Text variant="headlineSmall" style={{ color: theme.colors.primary, fontWeight: 'bold' }}>€{formatNumber(totalPrice)}</Text>
       </View>
 
-      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save maintenance log'} />
     </FormScreen>
   );
 }
