@@ -1,95 +1,214 @@
-import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Card, Chip, Paragraph, Title, useTheme } from 'react-native-paper';
+import { useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { Bike, Car, Settings, TriangleAlert, Plus } from 'lucide-react-native';
 import { useVehicleList, useAllLogs, useReminders } from '@/hooks/useData';
+import { useSelectedVehicle } from '@/hooks/useSelectedVehicle';
 import { computeVehicleStats, evaluateReminder } from '../../lib/stats';
 import { vehicleDisplayName } from '../../lib/logs';
-import { VehicleStatsSection } from '../../components/dashboard/VehicleStatsSection';
-import { RemindersCard } from '../../components/dashboard/RemindersCard';
-import { DataActions } from '../../components/dashboard/DataActions';
-import { AddLogFab } from '../../components/AddLogFab';
+import { usePhotoUrl } from '../../lib/photos';
+import { formatNumber } from '../../lib/utils';
+import { colors, fonts, radius, type } from '../../theme';
+import { Card, CategoryIcon, IconButton, PrimaryButton, ProgressBar, Screen, ScreenHeader, SectionTitle, CATEGORY } from '../../components/ui';
+import { SyncBadge } from '../../components/SyncBadge';
+import { VehicleSwitcher } from '../../components/VehicleSwitcher';
+import type { LogEntry, Vehicle } from '../../db/queries';
 
-function SectionHeader({ icon, title, style }: { icon: string; title: string; style?: object }) {
-  const theme = useTheme();
+const YEAR_MS = 365 * 24 * 3600 * 1000;
+const euros = (n: number) => `${formatNumber(Math.round(n))} €`;
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+function VehicleHero({ vehicle, vehicles, odometer, lastRefuel, onSelect }: {
+  vehicle: Vehicle; vehicles: Vehicle[]; odometer: number; lastRefuel?: LogEntry; onSelect: (id: string | null) => void;
+}) {
+  const photo = usePhotoUrl(vehicle.profile_photo_uri);
+  const isCar = vehicle.default_fuel_type === 'Diesel';
   return (
-    <View style={[styles.header, style]}>
-      <MaterialCommunityIcons name={icon as any} size={28} color={theme.colors.onSurface} style={{ marginRight: 8 }} />
-      <Title style={{ marginBottom: 0, flexShrink: 1 }}>{title}</Title>
-    </View>
+    <Card style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.xl, gap: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={styles.avatar}>
+          {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            : isCar ? <Car size={28} color={colors.accent} /> : <Bike size={28} color={colors.accent} />}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={type.h2} numberOfLines={1}>{vehicleDisplayName(vehicle)}</Text>
+          <Text style={type.small} numberOfLines={1}>{[`${vehicle.make} ${vehicle.model}`, vehicle.year].filter(Boolean).join(' · ')}</Text>
+        </View>
+        {vehicles.length > 1 && (
+          <VehicleSwitcher vehicles={vehicles} selectedId={vehicle.id} onSelect={onSelect} label={`${vehicles.length} vehicles`} />
+        )}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+        <View>
+          <Text style={[type.label, { letterSpacing: 1 }]}>ODOMETER</Text>
+          <Text style={[type.number, { fontSize: 38, color: colors.text, letterSpacing: -0.5 }]}>
+            {odometer ? formatNumber(odometer) : '—'} <Text style={{ fontSize: 17, color: colors.muted }}>km</Text>
+          </Text>
+        </View>
+        {lastRefuel && (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={type.small}>Last refuel</Text>
+            <Text style={type.strong}>{[shortDate(lastRefuel.date), lastRefuel.brand].filter(Boolean).join(' · ')}</Text>
+          </View>
+        )}
+      </View>
+    </Card>
+  );
+}
+
+function Kpi({ label, value, unit, sub }: { label: string; value: string; unit: string; sub?: string }) {
+  return (
+    <Card style={{ flex: 1, gap: 2 }}>
+      <Text style={type.label}>{label}</Text>
+      <Text style={[type.number, { fontSize: 28, color: colors.text }]}>
+        {value}<Text style={{ fontSize: 13, color: colors.muted }}> {unit}</Text>
+      </Text>
+      {!!sub && <Text style={type.small}>{sub}</Text>}
+    </Card>
   );
 }
 
 export default function DashboardScreen() {
-  const theme = useTheme();
   const { vehicles, loading } = useVehicleList();
   const logs = useAllLogs();
   const allReminders = useReminders();
-  const [chosenId, setSelectedId] = useState<string | null>(null);
+  const { vehicle, vehicleId, setVehicleId } = useSelectedVehicle(vehicles);
 
-  // Default vehicle until one is chosen; also recovers if the chosen one gets archived.
-  const selectedId = vehicles.some(v => v.id === chosenId)
-    ? chosenId
-    : (vehicles.find(v => v.is_default) || vehicles[0])?.id ?? null;
+  const vehicleLogs = useMemo(() => logs.filter(l => l.vehicle_id === vehicleId), [logs, vehicleId]);
+  const allTime = useMemo(() => computeVehicleStats(vehicleLogs), [vehicleLogs]);
+  const year = useMemo(() => {
+    const cutoff = new Date(Date.now() - YEAR_MS).toISOString().slice(0, 10);
+    return computeVehicleStats(vehicleLogs.filter(l => l.date >= cutoff));
+  }, [vehicleLogs]);
 
-  const selectedVehicle = vehicles.find(v => v.id === selectedId);
-  const vehicleLogs = useMemo(() => logs.filter(l => l.vehicle_id === selectedId), [logs, selectedId]);
-  const stats = useMemo(() => computeVehicleStats(vehicleLogs), [vehicleLogs]);
-  const reminders = useMemo(
-    () => allReminders.filter(r => r.vehicle_id === selectedId).map(r => evaluateReminder(r, vehicleLogs, stats.currentOdometer)),
-    [allReminders, vehicleLogs, selectedId, stats.currentOdometer]
-  );
+  const due = useMemo(() =>
+    allReminders
+      .filter(r => r.vehicle_id === vehicleId)
+      .map(r => evaluateReminder(r, vehicleLogs, allTime.currentOdometer))
+      .filter(r => !r.neverDone && r.status !== 'ok')
+      .sort((a, b) => (a.status === b.status ? b.progress - a.progress : a.status === 'overdue' ? -1 : 1)),
+  [allReminders, vehicleLogs, vehicleId, allTime.currentOdometer]);
+
+  const lastRefuel = vehicleLogs.find(l => l.type === 'refuel');
+  const lastFill = vehicleLogs.find(l => l.type === 'refuel' && l.consumption);
+  const recent = vehicleLogs.slice(0, 3);
+  const top = due[0];
+
+  const split = [
+    { key: 'refuel' as const, value: year.fuelSpent },
+    { key: 'maintenance' as const, value: year.maintenanceSpent },
+    { key: 'accessory' as const, value: year.accessoriesSpent },
+    { key: 'expense' as const, value: year.expensesSpent },
+  ];
+
+  const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <Screen>
+      <ScreenHeader
+        eyebrow={today}
+        title="Tommymoto"
+        right={<>
+          <SyncBadge />
+          <IconButton label="Settings" icon={<Settings size={20} color={colors.text} />} onPress={() => router.push('/garage')} />
+        </>}
+      />
+
       <ScrollView contentContainerStyle={styles.scroll}>
-        {!loading && vehicles.length === 0 && (
-          <Card style={styles.emptyCard}>
-            <Card.Content style={styles.emptyContent}>
-              <MaterialCommunityIcons name="motorbike" size={48} color={theme.colors.primary} />
-              <Title style={{ textAlign: 'center', marginTop: 12 }}>No vehicles yet</Title>
-              <Paragraph style={{ textAlign: 'center', marginBottom: 16 }}>
-                Add your first vehicle, or if you already have data in the cloud, wait for it to sync (see the status below).
-              </Paragraph>
-              <Button mode="contained" icon="plus" onPress={() => router.push('/add-vehicle')}>Add Vehicle</Button>
-            </Card.Content>
+        {!loading && !vehicle && (
+          <Card style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
+            <Bike size={44} color={colors.accent} />
+            <Text style={type.h2}>No vehicles yet</Text>
+            <Text style={[type.small, { textAlign: 'center' }]}>Add your first vehicle. If you already have data in the cloud, it appears here once it syncs.</Text>
+            <PrimaryButton label="Add vehicle" icon={<Plus size={18} color={colors.onAccent} />} onPress={() => router.push('/add-vehicle')} />
           </Card>
         )}
 
-        {vehicles.length > 1 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selector}>
-            {vehicles.map(v => (
-              <Chip key={v.id} selected={selectedId === v.id} onPress={() => setSelectedId(v.id)} style={styles.chip}>
-                {vehicleDisplayName(v)}
-              </Chip>
-            ))}
-          </ScrollView>
-        )}
-
-        {selectedVehicle && (
+        {vehicle && (
           <>
-            <SectionHeader icon="chart-bar" title={`Analytics: ${vehicleDisplayName(selectedVehicle)}`} />
-            <VehicleStatsSection stats={stats} vehicle={selectedVehicle} />
-            <SectionHeader icon="bell-outline" title="Reminders" style={{ marginTop: 24 }} />
-            <RemindersCard reminders={reminders} />
+            <VehicleHero vehicle={vehicle} vehicles={vehicles} odometer={allTime.currentOdometer} lastRefuel={lastRefuel} onSelect={setVehicleId} />
+
+            {top && (
+              <Pressable onPress={() => router.push('/reminders')} accessibilityRole="button">
+                <Card tone={top.status === 'overdue' ? 'danger' : 'default'} style={{ gap: 10 }}>
+                  <View style={styles.between}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <TriangleAlert size={18} color={top.status === 'overdue' ? colors.accent : colors.warn} />
+                      <Text style={type.strong} numberOfLines={1}>{top.service_type} {top.status === 'overdue' ? 'overdue' : 'due soon'}</Text>
+                    </View>
+                    <Text style={{ fontFamily: fonts.semibold, fontSize: 13, color: colors.accentSoft }}>{top.headline}</Text>
+                  </View>
+                  <ProgressBar value={top.progress} color={top.status === 'overdue' ? colors.accent : colors.warn} track={top.status === 'overdue' ? '#4A2618' : colors.border} />
+                  <View style={styles.between}>
+                    <Text style={[type.small, { color: '#D9B3A0' }]}>{due.length > 1 ? `${due.length - 1} more service${due.length > 2 ? 's' : ''} due` : 'Tap to see reminders'}</Text>
+                    <Text style={{ fontFamily: fonts.semibold, fontSize: 12, color: colors.accent }}>See all</Text>
+                  </View>
+                </Card>
+              </Pressable>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Kpi label="Consumption" value={year.avgL100km > 0 ? year.avgL100km.toFixed(2) : '—'} unit="L/100"
+                sub={lastFill?.consumption ? `Last fill: ${lastFill.consumption.toFixed(2)}` : 'Needs two full tanks'} />
+              <Kpi label="Running cost" value={year.runningCostPerKm > 0 ? year.runningCostPerKm.toFixed(2) : '—'} unit="€/km"
+                sub={year.fuelCostPerKm > 0 ? `Fuel only: ${year.fuelCostPerKm.toFixed(2)} €/km` : undefined} />
+            </View>
+
+            <Card style={{ gap: 12 }}>
+              <View style={styles.between}>
+                <Text style={type.strong}>Last 12 months{year.totalDistance ? ` · ${formatNumber(year.totalDistance)} km` : ''}</Text>
+                <Text style={[type.number, { fontSize: 22, color: colors.text }]}>{euros(year.totalSpent)}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', height: 10, borderRadius: radius.pill, overflow: 'hidden', gap: 2, backgroundColor: colors.border }}>
+                {year.totalSpent > 0 && split.filter(x => x.value > 0).map(x => (
+                  <View key={x.key} style={{ flex: x.value, backgroundColor: CATEGORY[x.key].color }} />
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, columnGap: 12 }}>
+                {split.map(x => (
+                  <View key={x.key} style={{ width: '46%', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: CATEGORY[x.key].color }} />
+                    <Text style={[type.body, { fontSize: 13, flex: 1 }]}>{CATEGORY[x.key].label}</Text>
+                    <Text style={[type.strong, { fontSize: 13, fontVariant: ['tabular-nums'] }]}>{euros(x.value)}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+
+            <SectionTitle right={<Pressable onPress={() => router.push('/logs')}><Text style={{ fontFamily: fonts.semibold, fontSize: 13, color: colors.accent }}>All logs</Text></Pressable>}>
+              Recent
+            </SectionTitle>
+            {recent.length === 0 ? (
+              <Text style={[type.small, { paddingHorizontal: 4 }]}>Nothing logged yet. Tap + to add a refuel.</Text>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {recent.map(l => (
+                  <View key={l.id} style={styles.recent}>
+                    <CategoryIcon type={l.type} size={36} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[type.strong, { fontSize: 14 }]} numberOfLines={1}>
+                        {l.type === 'refuel' ? `Refuel · ${l.liters} L` : l.type === 'maintenance' ? l.subtitle : l.type === 'accessory' ? l.subtitle : l.title}
+                      </Text>
+                      <Text style={type.small} numberOfLines={1}>
+                        {[shortDate(l.date), l.brand || l.raw_event?.garage, l.consumption ? `${l.consumption.toFixed(2)} L/100` : null].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    <Text style={[type.strong, { fontVariant: ['tabular-nums'] }]}>{(l.price ?? 0).toFixed(2)} €</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </>
         )}
-
-        <DataActions />
       </ScrollView>
-
-      <AddLogFab vehicleId={selectedId} />
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: { padding: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-  selector: { flexGrow: 0, marginBottom: 16 },
-  chip: { marginRight: 8 },
-  emptyCard: { marginBottom: 8, elevation: 2 },
-  emptyContent: { alignItems: 'center', paddingVertical: 20 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 32, gap: 14 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  avatar: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  recent: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surface },
 });

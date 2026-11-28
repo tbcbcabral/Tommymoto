@@ -76,3 +76,25 @@ test('service names are canonicalised', () => {
   assert.equal(canonicalServiceName('Spark plugs replacement'), 'Spark plugs');
   assert.equal(canonicalServiceName('Rela   egr'), 'Rela egr'); // unknown: tidied, kept
 });
+
+test('reminder headline, progress and last-done details', () => {
+  const r = evaluateReminder(
+    { id: 'r', vehicle_id: 'v1', service_type: 'Oil change', interval_kms: 500, notify_before_kms: 100, interval_months: null, repeat_interval_days: null },
+    logs, 1550, now
+  );
+  assert.equal(r.headline, '+150 km');
+  assert.ok(Math.abs(r.progress - 650 / 500) < 1e-9);
+  assert.equal(r.lastOdometer, 900);
+  assert.equal(r.neverDone, false);
+  const never = evaluateReminder(
+    { id: 'x', vehicle_id: 'v1', service_type: 'Brake fluid', interval_kms: 1000, notify_before_kms: 0, interval_months: null, repeat_interval_days: null },
+    logs, 1550, now
+  );
+  assert.equal(never.headline, 'no record');
+  assert.equal(never.neverDone, true);
+});
+
+test('current odometer is the latest reading by date, not the highest', () => {
+  const typo = makeLogs({ refuels: [refuel('a', '2026-01-01', 1000, 10, 20), refuel('t', '2026-01-02', 99999, 5, 10), refuel('c', '2026-02-01', 1550, 20, 40)] as any });
+  assert.equal(computeVehicleStats(typo, now).currentOdometer, 1550);
+});

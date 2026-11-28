@@ -1,15 +1,18 @@
-import { useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, Card, useTheme, SegmentedButtons, Chip, Button, Searchbar } from 'react-native-paper';
-import { Image } from 'expo-image';
+import { useMemo, useState } from 'react';
+import { Pressable, SectionList, StyleSheet, Text, TextInput, View, ScrollView } from 'react-native';
 import { router } from 'expo-router';
+import { Image } from 'expo-image';
+import { Search, Pencil, Trash2 } from 'lucide-react-native';
 import { deleteLog, LogEntry, LogType } from '../../db/queries';
+import { useAllLogs, useVehicles } from '../../hooks/useData';
+import { useVehicleSelection } from '../../lib/store';
 import { showAlert } from '../../lib/dialogs';
 import { usePhotoUrl } from '../../lib/photos';
-import { AddLogFab } from '../../components/AddLogFab';
+import { computeVehicleStats } from '../../lib/stats';
 import { formatNumber } from '../../lib/utils';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useAllLogs } from '../../hooks/useData';
+import { colors, fonts, radius, type } from '../../theme';
+import { CategoryIcon, Chip, GhostButton, Screen, ScreenHeader, s as ui } from '../../components/ui';
+import { VehicleSwitcher } from '../../components/VehicleSwitcher';
 
 const EDIT_ROUTE = {
   refuel: '/add-refuel',
@@ -18,281 +21,171 @@ const EDIT_ROUTE = {
   expense: '/add-expense',
 } as const satisfies Record<LogType, string>;
 
-const TYPE_ICON: Record<LogType, string> = { refuel: 'gas-station', maintenance: 'wrench', accessory: 'shopping', expense: 'cash' };
-const TYPE_COLOR: Record<LogType, string> = { refuel: '#f59e0b', maintenance: '#ef4444', accessory: '#3b82f6', expense: '#10b981' };
+const FILTERS: { key: 'all' | LogType; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'refuel', label: 'Fuel' },
+  { key: 'maintenance', label: 'Service' },
+  { key: 'accessory', label: 'Gear' },
+  { key: 'expense', label: 'Other' },
+];
 
-function ReceiptThumb({ value }: { value: string }) {
+const monthKey = (iso: string) => iso.slice(0, 7);
+const monthLabel = (key: string) => new Date(`${key}-01T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+const dayLabel = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const money = (n: number) => `${(n ?? 0).toFixed(2)} €`;
+
+function titleOf(l: LogEntry) {
+  if (l.type === 'refuel') return `${l.brand || 'Refuel'} · ${l.liters} L`;
+  if (l.type === 'maintenance') return l.subtitle;
+  if (l.type === 'accessory') return l.subtitle;
+  return l.title;
+}
+
+function detailsOf(l: LogEntry, showVehicle: boolean) {
+  const parts = [dayLabel(l.date)];
+  if (showVehicle) parts.push(l.vehicle_name);
+  if (l.type === 'maintenance' && l.raw_event?.garage) parts.push(l.raw_event.garage);
+  if (l.type === 'accessory' && l.raw_event?.shop) parts.push(l.raw_event.shop);
+  if (l.odometer) parts.push(`${formatNumber(l.odometer)} km`);
+  if (l.type === 'refuel') parts.push(l.is_full_tank ? 'full' : 'partial');
+  return parts.join(' · ');
+}
+
+function Receipt({ value }: { value: string }) {
   const url = usePhotoUrl(value);
   if (!url) return null;
-  return <Image source={{ uri: url }} style={{ width: '100%', height: 220, borderRadius: 8, marginTop: 12 }} contentFit="contain" />;
+  return <Image source={{ uri: url }} style={{ width: '100%', height: 220, borderRadius: 12, marginTop: 4 }} contentFit="contain" />;
 }
 
 export default function LogsScreen() {
-  const theme = useTheme();
-  const [filterType, setFilterType] = useState('all');
-  const [filterVehicle, setFilterVehicle] = useState('all');
-  const [chosenBrand, setFilterBrand] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
-
   const logs = useAllLogs();
+  const vehicles = useVehicles();
+  const { vehicleId, setVehicleId } = useVehicleSelection();
+  const [filter, setFilter] = useState<'all' | LogType>('all');
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
 
+  // On this tab "no selection" means all vehicles.
+  const vehicleFilter = vehicles.some(v => v.id === vehicleId) ? vehicleId : null;
 
-  const handleDelete = (id: string) => {
-    showAlert('Delete Log', 'Are you sure you want to delete this log?', [
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return logs.filter(l =>
+      (filter === 'all' || l.type === filter) &&
+      (!vehicleFilter || l.vehicle_id === vehicleFilter) &&
+      (!q || [titleOf(l), l.subtitle, l.brand, l.raw_event?.garage, l.raw_event?.shop, l.raw_event?.notes,
+        ...(l.service_items ?? []).flatMap(i => [i.service_type, i.note])]
+        .some(t => t && String(t).toLowerCase().includes(q)))
+    );
+  }, [logs, filter, vehicleFilter, query]);
+
+  // Average consumption per vehicle, to colour each fill above/below its normal.
+  const avgByVehicle = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of vehicles) map.set(v.id, computeVehicleStats(logs.filter(l => l.vehicle_id === v.id)).avgL100km);
+    return map;
+  }, [logs, vehicles]);
+
+  const sections = useMemo(() => {
+    const groups = new Map<string, LogEntry[]>();
+    for (const l of visible) {
+      const k = monthKey(l.date);
+      groups.set(k, [...(groups.get(k) ?? []), l]);
+    }
+    return Array.from(groups, ([key, data]) => ({ key, title: monthLabel(key), total: data.reduce((t, l) => t + (l.price || 0), 0), data }));
+  }, [visible]);
+
+  const handleDelete = (id: string) =>
+    showAlert('Delete log', 'Are you sure you want to delete this log?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-        try {
-          await deleteLog(id);
-          setExpandedLogId(null);
-        } catch (e: any) {
-          showAlert('Error', e.message || 'Failed to delete log.');
-        }
-      }}
+      { text: 'Delete', style: 'destructive', onPress: () => { setExpanded(null); deleteLog(id).catch(e => showAlert('Error', e.message)); } },
     ]);
-  };
-
-  const handleEdit = (log: LogEntry) => {
-    router.push({ pathname: EDIT_ROUTE[log.type], params: { logId: log.id } });
-  };
-
-  // Vehicles that have logs of the current type, for the filter chips (id -> name).
-  const vehicleFilters = useMemo(() => {
-    const relevant = filterType === 'all' ? logs : logs.filter(l => l.type === filterType);
-    const byId = new Map<string, string>();
-    relevant.forEach(l => byId.set(l.vehicle_id, l.vehicle_name));
-    return [['all', 'All Vehicles'] as const, ...Array.from(byId.entries())];
-  }, [logs, filterType]);
-
-  const brands = useMemo(() => {
-    let relevantLogs = logs;
-    if (filterType !== 'all') {
-      relevantLogs = relevantLogs.filter(l => l.type === filterType);
-    }
-    if (filterVehicle !== 'all') {
-      relevantLogs = relevantLogs.filter(l => l.vehicle_id === filterVehicle);
-    }
-    const unique = Array.from(new Set(relevantLogs.map(l => l.brand).filter((b): b is string => !!b && b.trim() !== '')));
-    return ['all', ...unique];
-  }, [logs, filterType, filterVehicle]);
-
-  // A brand filter that no longer applies (type/vehicle changed) falls back to 'all'.
-  const filterBrand = brands.includes(chosenBrand) ? chosenBrand : 'all';
-
-  const filteredLogs = logs.filter(log => {
-    const matchType = filterType === 'all' || log.type === filterType;
-    const matchVehicle = filterVehicle === 'all' || log.vehicle_id === filterVehicle;
-    const matchBrand = filterBrand === 'all' || log.brand === filterBrand;
-    
-    let matchSearch = true;
-    if (searchQuery.trim().length > 0) {
-      const q = searchQuery.toLowerCase();
-      const titleMatch = log.title?.toLowerCase().includes(q);
-      const subMatch = log.subtitle?.toLowerCase().includes(q);
-      const brandMatch = log.brand?.toLowerCase().includes(q);
-      const typeMatch = log.type?.toLowerCase().includes(q);
-      const itemsMatch = log.raw_event?.service_items?.some((i: any) => i.service_type?.toLowerCase().includes(q) || i.note?.toLowerCase().includes(q));
-      
-      matchSearch = !!(titleMatch || subMatch || brandMatch || typeMatch || itemsMatch);
-    }
-
-    return matchType && matchVehicle && matchBrand && matchSearch;
-  });
-
-
-  const getIcon = (type: LogType) => TYPE_ICON[type];
-  const getIconColor = (type: LogType) => TYPE_COLOR[type];
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <View style={styles.filterContainer}>
-        <Searchbar
-          placeholder="Search logs..."
-          onChangeText={setSearchQuery}
-          value={searchQuery}
-          style={styles.searchbar}
-        />
-
-        <SegmentedButtons
-          value={filterType}
-          onValueChange={setFilterType}
-          buttons={[
-            { value: 'all', label: 'All' },
-            { value: 'refuel', label: 'Fuel' },
-            { value: 'maintenance', label: 'Service' },
-            { value: 'accessory', label: 'Items' },
-            { value: 'expense', label: 'Other' },
-          ]}
-          style={styles.segmentedButtons}
-        />
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-          {vehicleFilters.length > 2 && vehicleFilters.map(([id, name]) => (
-            <Chip
-              key={`veh-${id}`}
-              selected={filterVehicle === id}
-              onPress={() => setFilterVehicle(id)}
-              style={[styles.chip, filterVehicle === id && { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.primary, borderWidth: 1 }]}
-              textStyle={filterVehicle === id ? { color: theme.colors.onPrimaryContainer, fontWeight: 'bold' } : undefined}
-              compact
-            >
-              {name}
-            </Chip>
-          ))}
-        </ScrollView>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-          {brands.length > 1 && brands.map(b => (
-            <Chip 
-              key={`brd-${b}`} 
-              selected={filterBrand === b} 
-              onPress={() => setFilterBrand(b)}
-              style={[styles.chip, filterBrand === b && { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.primary, borderWidth: 1 }]}
-              textStyle={filterBrand === b ? { color: theme.colors.onPrimaryContainer, fontWeight: 'bold' } : undefined}
-              compact
-            >
-              {b === 'all' ? 'All Brands' : b}
-            </Chip>
-          ))}
+    <Screen>
+      <ScreenHeader
+        title="Logs"
+        right={<VehicleSwitcher vehicles={vehicles} selectedId={vehicleFilter} onSelect={setVehicleId} allOption />}
+      />
+      <View style={{ paddingHorizontal: 20, gap: 12, paddingBottom: 8 }}>
+        <View style={styles.search}>
+          <Search size={18} color={colors.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search station, garage, service…"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Search logs"
+            style={styles.searchInput}
+          />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {FILTERS.map(f => <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />)}
         </ScrollView>
       </View>
-      
-      <ScrollView contentContainerStyle={styles.scroll}>
-        {filteredLogs.length === 0 ? (
-          <Card style={styles.logCard}>
-            <Card.Content>
-              <Text style={{ textAlign: 'center', opacity: 0.5 }}>No logs found for these filters.</Text>
-            </Card.Content>
-          </Card>
-        ) : (
-          filteredLogs.map(log => (
-            <Card key={log.id} style={styles.logCard} onPress={() => setExpandedLogId(expandedLogId === log.id ? null : log.id)}>
-              <Card.Title
-                title={log.title}
-                subtitle={`${log.date} • ${log.vehicle_name}`}
-                left={() => (
-                  <View style={[styles.iconBox, { backgroundColor: getIconColor(log.type) + '20' }]}>
-                    <MaterialCommunityIcons name={getIcon(log.type) as any} size={24} color={getIconColor(log.type)} />
-                  </View>
-                )}
-                right={() => (
-                  <Text style={[styles.priceText, { paddingRight: 16 }]}>
-                    {log.price >= 0 ? `€${formatNumber(log.price)}` : ''}
-                  </Text>
-                )}
-              />
-              <Card.Content>
-                <View style={styles.detailsRow}>
-                  {!!log.brand && <Text variant="bodySmall" style={styles.detailText}>🏷️ {log.brand}</Text>}
-                  {log.type === 'maintenance' && !!log.raw_event?.garage && <Text variant="bodySmall" style={styles.detailText}>🏢 {log.raw_event.garage}</Text>}
-                  {log.odometer !== undefined && <Text variant="bodySmall" style={styles.detailText}>🛣️ {formatNumber(log.odometer)} km</Text>}
-                  {log.liters !== undefined && <Text variant="bodySmall" style={styles.detailText}>⛽ {log.liters} L</Text>}
-                  {log.consumption !== undefined && <Text variant="bodySmall" style={[styles.detailText, {color: theme.colors.primary, fontWeight: 'bold'}]}>📈 {log.consumption.toFixed(2)} L/100km</Text>}
-                  {log.is_full_tank !== undefined && <Text variant="bodySmall" style={styles.detailText}>{log.is_full_tank ? '✅ Full Tank' : '❌ Part Tank'}</Text>}
-                </View>
 
-                {expandedLogId === log.id && (
-                  <>
-                    {log.raw_event?.service_items && log.raw_event.service_items.length > 0 && (
-                      <View style={styles.expandedItemsContainer}>
-                        <Text variant="titleSmall" style={{ marginTop: 12, marginBottom: 8, opacity: 0.8 }}>Service Items:</Text>
-                        {log.raw_event.service_items.map((item: any, idx: number) => (
-                          <View key={idx} style={styles.serviceItemRow}>
-                            <View style={{ flex: 1 }}>
-                              <Text variant="bodyMedium">• {item.service_type}</Text>
-                              {!!item.note && <Text variant="bodySmall" style={{ opacity: 0.6, marginLeft: 12, marginTop: -2 }}>{item.note}</Text>}
-                            </View>
-                            <Text variant="bodyMedium" style={{ opacity: 0.7 }}>€{formatNumber(item.price || 0)}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-                    {!!log.raw_event?.receipt_image_uri && <ReceiptThumb value={log.raw_event.receipt_image_uri} />}
-                    {log.type === 'expense' && !!log.raw_event?.notes && (
-                      <Text variant="bodySmall" style={{ marginTop: 8, opacity: 0.7 }}>{log.raw_event.notes}</Text>
-                    )}
-                    <View style={styles.actionButtonsRow}>
-                      <Button mode="outlined" icon="pencil" onPress={() => handleEdit(log)} style={{ flex: 1, marginRight: 8 }}>Edit</Button>
-                      <Button mode="contained" icon="delete" buttonColor={theme.colors.error} onPress={() => handleDelete(log.id)} style={{ flex: 1 }}>Delete</Button>
-                    </View>
-                  </>
-                )}
-              </Card.Content>
-            </Card>
-          ))
+      <SectionList
+        sections={sections}
+        keyExtractor={item => item.id}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
+        ListEmptyComponent={<Text style={[type.small, { textAlign: 'center', marginTop: 40 }]}>No logs match these filters.</Text>}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={type.section}>{section.title}</Text>
+            <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>{money(section.total)}</Text>
+          </View>
         )}
-      </ScrollView>
+        renderItem={({ item: l, index, section }) => {
+          const first = index === 0;
+          const last = index === section.data.length - 1;
+          const open = expanded === l.id;
+          const avg = avgByVehicle.get(l.vehicle_id) ?? 0;
+          const consColor = !l.consumption || !avg ? colors.muted : l.consumption > avg * 1.05 ? colors.accentSoft : l.consumption < avg * 0.95 ? colors.ok : colors.muted;
+          return (
+            <View style={[styles.rowWrap, first && styles.top, last && styles.bottom, !last && ui.rowDivider]}>
+              <Pressable onPress={() => setExpanded(open ? null : l.id)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={ui.row}>
+                <CategoryIcon type={l.type} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={type.strong} numberOfLines={open ? undefined : 1}>{titleOf(l)}</Text>
+                  <Text style={type.small} numberOfLines={1}>{detailsOf(l, !vehicleFilter && vehicles.length > 1)}</Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={[type.strong, { fontVariant: ['tabular-nums'] }]}>{money(l.price)}</Text>
+                  {!!l.consumption && <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: consColor, fontVariant: ['tabular-nums'] }}>{l.consumption.toFixed(2)} L/100</Text>}
+                </View>
+              </Pressable>
 
-      <AddLogFab vehicleId={filterVehicle === 'all' ? null : filterVehicle} />
-    </View>
+              {open && (
+                <View style={{ paddingHorizontal: 14, paddingBottom: 12, paddingLeft: 66, gap: 8 }}>
+                  {(l.service_items ?? []).map((it, i) => (
+                    <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={[type.body, { fontSize: 13, flex: 1 }]}>{it.service_type}{it.note ? ` · ${it.note}` : ''}</Text>
+                      <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>{money(it.price)}</Text>
+                    </View>
+                  ))}
+                  {l.type === 'expense' && !!l.raw_event?.notes && <Text style={[type.small, { color: colors.textSoft }]}>{l.raw_event.notes}</Text>}
+                  {!!l.raw_event?.receipt_image_uri && <Receipt value={l.raw_event.receipt_image_uri} />}
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    <GhostButton label="Edit" icon={<Pencil size={14} color={colors.text} />} onPress={() => router.push({ pathname: EDIT_ROUTE[l.type], params: { logId: l.id } })} />
+                    <GhostButton label="" accessibilityLabel="Delete log" icon={<Trash2 size={16} color={colors.danger} />}
+                      style={{ borderColor: colors.dangerStrongBorder, width: 44 }} onPress={() => handleDelete(l.id)} />
+                  </View>
+                </View>
+              )}
+            </View>
+          );
+        }}
+      />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  filterContainer: {
-    padding: 16,
-    paddingBottom: 0,
-  },
-  searchbar: {
-    marginBottom: 12,
-    elevation: 0,
-  },
-  segmentedButtons: {
-    width: '100%',
-    marginBottom: 12,
-  },
-  chipScroll: {
-    flexGrow: 0,
-    marginBottom: 8,
-  },
-  chip: {
-    marginRight: 8,
-  },
-  scroll: {
-    padding: 16,
-  },
-  logCard: {
-    marginBottom: 12,
-  },
-  iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  priceText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  detailsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 8,
-  },
-  detailText: {
-    opacity: 0.7,
-  },
-  expandedItemsContainer: {
-    marginTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#ffffff30',
-  },
-  serviceItemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 2,
-    paddingLeft: 8,
-  },
-  actionButtonsRow: {
-    flexDirection: 'row',
-    marginTop: 16,
-    paddingTop: 16,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#ffffff30',
-  }
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  searchInput: { flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: 15, height: '100%' },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4, paddingTop: 18, paddingBottom: 8 },
+  rowWrap: { backgroundColor: colors.surface, borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border },
+  top: { borderTopWidth: 1, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  bottom: { borderBottomWidth: 1, borderBottomColor: colors.border, borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
 });

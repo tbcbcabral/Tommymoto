@@ -1,57 +1,48 @@
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, Card, Title, Button, useTheme } from 'react-native-paper';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { X } from 'lucide-react-native';
 import { restoreVehicle, permanentlyDeleteVehicle, Vehicle } from '../db/queries';
 import { useArchivedVehicles } from '../hooks/useData';
 import { showAlert } from '../lib/dialogs';
-import { VehicleCardTitle } from '../components/VehicleCard';
+import { colors, type } from '../theme';
+import { GhostButton, Screen } from '../components/ui';
+import { CompactVehicleCard } from '../components/VehicleCard';
 
 export default function ArchivedScreen() {
-  const theme = useTheme();
   const vehicles = useArchivedVehicles();
 
   const handlePermanentDelete = (v: Vehicle) =>
     showAlert(
-      'PERMANENTLY DELETE?',
-      `Permanently delete ${v.make} ${v.model}? This CANNOT be undone: all its refuels, maintenance, accessories, expenses and reminders are deleted too.`,
+      'Delete permanently?',
+      `Permanently delete ${v.make} ${v.model}? This cannot be undone: all its refuels, maintenance, accessories, expenses and reminders are deleted too.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'DELETE FOREVER', style: 'destructive', onPress: () => permanentlyDeleteVehicle(v.id) },
+        { text: 'Delete forever', style: 'destructive', onPress: () => permanentlyDeleteVehicle(v.id) },
       ]
     );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Title style={styles.header}>Archived Vehicles</Title>
-        <Text style={styles.warningText}>These vehicles are hidden from your main garage but their data is safely preserved.</Text>
-
-        {vehicles.length === 0 ? (
-          <Card style={styles.card}>
-            <Card.Title title="No Archived Vehicles" subtitle="Your archive is empty." />
-          </Card>
-        ) : (
-          vehicles.map(v => (
-            <Card key={v.id} style={styles.card}>
-              <VehicleCardTitle vehicle={v} />
-              <Card.Actions>
-                <Button mode="contained" onPress={() => restoreVehicle(v.id)}>Restore to Garage</Button>
-                <Button mode="outlined" textColor={theme.colors.error} onPress={() => handlePermanentDelete(v)}>Delete Forever</Button>
-              </Card.Actions>
-            </Card>
-          ))
-        )}
-
-        <Button mode="outlined" style={{ marginTop: 20 }} onPress={() => router.back()}>Close Archive</Button>
+    <Screen>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: 12 }}>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close"
+          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <X size={22} color={colors.text} />
+        </Pressable>
+        <Text style={[type.h2, { flex: 1 }]}>Archived vehicles</Text>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+        <Text style={type.small}>Hidden from the garage; their logs are kept and still count in Logs.</Text>
+        {vehicles.length === 0 && <Text style={[type.small, { textAlign: 'center', marginTop: 24 }]}>Nothing archived.</Text>}
+        {vehicles.map(v => (
+          <View key={v.id} style={{ gap: 8 }}>
+            <CompactVehicleCard vehicle={v} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <GhostButton label="Restore to garage" onPress={() => restoreVehicle(v.id)} style={{ flex: 1 }} />
+              <GhostButton label="Delete forever" onPress={() => handlePermanentDelete(v)} style={{ borderColor: colors.dangerStrongBorder }} textStyle={{ color: colors.danger }} />
+            </View>
+          </View>
+        ))}
       </ScrollView>
-    </View>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: { padding: 16 },
-  header: { marginBottom: 4 },
-  warningText: { marginBottom: 20, opacity: 0.6 },
-  card: { marginBottom: 16, opacity: 0.8 },
-});

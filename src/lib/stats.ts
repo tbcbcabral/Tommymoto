@@ -1,5 +1,6 @@
 import type { LogEntry, Reminder } from '../db/queries';
 import { sameService } from './services';
+import { formatNumber } from './utils';
 
 // Intervals outside these bounds are almost always typos (missing digit in the odometer, etc.).
 const MAX_PLAUSIBLE_L100 = 50;
@@ -28,8 +29,14 @@ export function computeVehicleStats(logs: LogEntry[], now = new Date()): Vehicle
   let spentLast30Days = 0;
   const cutoff = now.getTime() - 30 * 24 * 3600 * 1000;
 
+  // Current odometer = most recent reading by date (one mistyped old entry can't inflate it).
+  let latest: { date: string; odo: number } | null = null;
+
   for (const log of logs) {
     spent[log.type] += log.price || 0;
+    if (log.odometer && log.odometer > 0 && (!latest || log.date > latest.date || (log.date === latest.date && log.odometer > latest.odo))) {
+      latest = { date: log.date, odo: log.odometer };
+    }
     if (new Date(log.date).getTime() >= cutoff) spentLast30Days += log.price || 0;
     if (log.odometer && log.odometer > 0) {
       maxOdo = Math.max(maxOdo, log.odometer);
@@ -49,7 +56,7 @@ export function computeVehicleStats(logs: LogEntry[], now = new Date()): Vehicle
   const runningSpent = spent.refuel + spent.maintenance + spent.expense;
 
   return {
-    currentOdometer: maxOdo,
+    currentOdometer: latest?.odo ?? 0,
     totalDistance,
     avgL100km: intervalKm > 0 ? (intervalLiters / intervalKm) * 100 : 0,
     fuelCostPerKm: intervalKm > 0 ? intervalCost / intervalKm : 0,
@@ -78,7 +85,17 @@ export function lastServiceFor(logs: LogEntry[], serviceType: string) {
 }
 
 export type ReminderStatus = 'ok' | 'warning' | 'overdue';
-export type EvaluatedReminder = Reminder & { status: ReminderStatus; message: string };
+export type EvaluatedReminder = Reminder & {
+  status: ReminderStatus;
+  message: string;
+  /** Short badge text, e.g. "+2 893 km", "in 300 km", "due 12 Mar". */
+  headline: string;
+  /** 0..1+ share of the interval used (km or time, whichever is further along). */
+  progress: number;
+  neverDone: boolean;
+  lastOdometer: number | null;
+  lastDate: Date | null;
+};
 
 const WARN_DAYS_BEFORE = 30;
 const rank: Record<ReminderStatus, number> = { ok: 0, warning: 1, overdue: 2 };
@@ -96,6 +113,9 @@ export function evaluateReminder(r: Reminder, vehicleLogs: LogEntry[], currentOd
   const last = lastServiceFor(vehicleLogs, r.service_type);
   const msgs: string[] = [];
   let status: ReminderStatus = 'ok';
+  let progress = 0;
+  let headline = '';
+  const fmtKm = (n: number) => formatNumber(Math.round(n));
 
   if (r.interval_kms) {
     if (last.odometer === null) {
@@ -104,6 +124,8 @@ export function evaluateReminder(r: Reminder, vehicleLogs: LogEntry[], currentOd
     } else {
       const target = last.odometer + r.interval_kms;
       const warnAt = target - (r.notify_before_kms || 0);
+      progress = Math.max(progress, (currentOdo - last.odometer) / r.interval_kms);
+      headline = currentOdo >= target ? `+${fmtKm(currentOdo - target)} km` : `in ${fmtKm(target - currentOdo)} km`;
       if (currentOdo >= target) {
         status = worst(status, 'overdue');
         msgs.push(`🛣️ OVERDUE by ${currentOdo - target} km (target ${target} km)`);
@@ -122,6 +144,9 @@ export function evaluateReminder(r: Reminder, vehicleLogs: LogEntry[], currentOd
       msgs.push(`⏳ Every ${r.interval_months} months, never performed`);
     } else {
       const due = addMonths(last.date, r.interval_months);
+      const spanMs = due.getTime() - last.date.getTime();
+      progress = Math.max(progress, spanMs > 0 ? (now.getTime() - last.date.getTime()) / spanMs : 0);
+      if (!headline) headline = due < now ? `since ${fmtDate(due)}` : `due ${fmtDate(due)}`;
       const daysLeft = Math.ceil((due.getTime() - now.getTime()) / (24 * 3600 * 1000));
       if (daysLeft < 0) {
         status = worst(status, 'overdue');
@@ -135,5 +160,10 @@ export function evaluateReminder(r: Reminder, vehicleLogs: LogEntry[], currentOd
     }
   }
 
-  return { ...r, status, message: msgs.join('\n') || 'No interval set' };
+  const neverDone = last.odometer === null && last.date === null;
+  return {
+    ...r, status, message: msgs.join('\n') || 'No interval set',
+    headline: neverDone ? 'no record' : headline, progress, neverDone,
+    lastOdometer: last.odometer, lastDate: last.date,
+  };
 }

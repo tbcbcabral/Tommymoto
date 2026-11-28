@@ -18,3 +18,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   isOfflineMode: false,
   setOfflineMode: (offline) => set({ isOfflineMode: offline }),
 }));
+
+/** The vehicle shown on Home, Logs and Reminders, shared so switching tabs keeps it. */
+interface VehicleSelection {
+  vehicleId: string | null;
+  setVehicleId: (id: string | null) => void;
+}
+export const useVehicleSelection = create<VehicleSelection>((set) => ({
+  vehicleId: null,
+  setVehicleId: (vehicleId) => set({ vehicleId }),
+}));
