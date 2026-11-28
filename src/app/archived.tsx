@@ -1,95 +1,57 @@
-import { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Text, Card, Title, Button, useTheme, Avatar } from 'react-native-paper';
-import { useFocusEffect, router } from 'expo-router';
-import { getArchivedVehicles, Vehicle, restoreVehicle, permanentlyDeleteVehicle } from '../db/queries';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { Text, Card, Title, Button, useTheme } from 'react-native-paper';
+import { router } from 'expo-router';
+import { restoreVehicle, permanentlyDeleteVehicle, Vehicle } from '../db/queries';
+import { useArchivedVehicles } from '../hooks/useData';
+import { showAlert } from '../lib/dialogs';
+import { VehicleCardTitle } from '../components/VehicleCard';
 
 export default function ArchivedScreen() {
   const theme = useTheme();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const vehicles = useArchivedVehicles();
 
-  const loadVehicles = async () => {
-    const data = await getArchivedVehicles();
-    setVehicles(data);
-  };
-
-  useFocusEffect(
-    useCallback(() => {
-      loadVehicles();
-    }, [])
-  );
-
-  const handleRestore = async (id: string) => {
-    await restoreVehicle(id);
-    loadVehicles();
-  };
-
-  const handlePermanentDelete = (id: string, make: string, model: string) => {
-    Alert.alert(
-      "PERMANENTLY DELETE?",
-      `Are you ABSOLUTELY sure you want to permanently delete ${make} ${model}? This CANNOT be undone and all logs will be permanently destroyed.`,
+  const handlePermanentDelete = (v: Vehicle) =>
+    showAlert(
+      'PERMANENTLY DELETE?',
+      `Permanently delete ${v.make} ${v.model}? This CANNOT be undone: all its refuels, maintenance, accessories, expenses and reminders are deleted too.`,
       [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "DESTROY FOREVER", 
-          style: "destructive",
-          onPress: async () => {
-            await permanentlyDeleteVehicle(id);
-            loadVehicles();
-          }
-        }
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'DELETE FOREVER', style: 'destructive', onPress: () => permanentlyDeleteVehicle(v.id) },
       ]
     );
-  };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Title style={styles.header}>Archived Vehicles</Title>
         <Text style={styles.warningText}>These vehicles are hidden from your main garage but their data is safely preserved.</Text>
-        
+
         {vehicles.length === 0 ? (
-          <Card style={styles.vehicleCard}>
+          <Card style={styles.card}>
             <Card.Title title="No Archived Vehicles" subtitle="Your archive is empty." />
           </Card>
         ) : (
-          vehicles.map((v) => (
-            <Card key={v.id} style={styles.vehicleCard}>
-              <Card.Title 
-                title={`${v.make} ${v.model}`} 
-                subtitle={`${v.year} • ${v.license_plate} ${v.alias ? `• "${v.alias}"` : ''}`}
-                left={(props) => v.profile_photo_uri ? <Avatar.Image {...props} source={{ uri: v.profile_photo_uri }} /> : <Avatar.Icon {...props} icon="car" />}
-              />
+          vehicles.map(v => (
+            <Card key={v.id} style={styles.card}>
+              <VehicleCardTitle vehicle={v} />
               <Card.Actions>
-                <Button mode="contained" onPress={() => handleRestore(v.id)}>Restore to Garage</Button>
-                <Button mode="outlined" textColor={theme.colors.error} onPress={() => handlePermanentDelete(v.id, v.make, v.model)}>Delete Forever</Button>
+                <Button mode="contained" onPress={() => restoreVehicle(v.id)}>Restore to Garage</Button>
+                <Button mode="outlined" textColor={theme.colors.error} onPress={() => handlePermanentDelete(v)}>Delete Forever</Button>
               </Card.Actions>
             </Card>
           ))
         )}
-        
-        <Button mode="outlined" style={{marginTop: 20}} onPress={() => router.back()}>Close Archive</Button>
+
+        <Button mode="outlined" style={{ marginTop: 20 }} onPress={() => router.back()}>Close Archive</Button>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scroll: {
-    padding: 16,
-  },
-  header: {
-    marginBottom: 4,
-  },
-  warningText: {
-    marginBottom: 20,
-    opacity: 0.6,
-  },
-  vehicleCard: {
-    marginBottom: 16,
-    opacity: 0.8,
-  },
+  container: { flex: 1 },
+  scroll: { padding: 16 },
+  header: { marginBottom: 4 },
+  warningText: { marginBottom: 20, opacity: 0.6 },
+  card: { marginBottom: 16, opacity: 0.8 },
 });

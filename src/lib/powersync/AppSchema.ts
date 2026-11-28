@@ -1,5 +1,7 @@
 import { column, Schema, Table } from '@powersync/common';
 
+// Client-side view of the synced tables. Columns must exist in Postgres too; sync rules use SELECT *.
+
 const vehicles = new Table({
   user_id: column.text,
   make: column.text,
@@ -23,6 +25,7 @@ const refueling_events = new Table({
   total_price: column.real,
   odometer: column.integer,
   is_full_tank: column.integer,
+  receipt_image_uri: column.text,
 });
 
 const maintenance_events = new Table({
@@ -55,6 +58,7 @@ const expenses = new Table({
   price: column.real,
   date: column.text,
   notes: column.text,
+  receipt_image_uri: column.text,
 });
 
 const reminders = new Table({

@@ -1,199 +1,87 @@
 import { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { TextInput, Button, useTheme, Text, Chip } from 'react-native-paper';
+import { TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
-import { addAccessory, getVehicles, Vehicle, getAccessory, updateAccessory, getUniqueValues } from '../db/queries';
+import { addAccessory, getAccessory, updateAccessory, getUniqueValues, stripLogPrefix } from '../db/queries';
+import { useFormVehicle } from '../hooks/useFormVehicle';
+import { FormScreen, NoVehiclesMessage, DateField, SaveButton, formStyles } from '../components/form/FormScreen';
+import { VehiclePicker, SuggestionChips } from '../components/form/VehiclePicker';
+import { PhotoField } from '../components/form/PhotoField';
+import { todayISO, isValidISODate, sanitizeDecimalInput, parseDecimal, routeId } from '../lib/forms';
+import { preparePhotoForSave } from '../lib/photos';
+import { showAlert } from '../lib/dialogs';
 
 export default function AddAccessoryScreen() {
-  const theme = useTheme();
-  const { logId, vehicleId } = useLocalSearchParams<{ logId?: string; vehicleId?: string }>();
+  const params = useLocalSearchParams<{ logId?: string; vehicleId?: string }>();
+  const logId = routeId(params.logId);
   const isEditing = !!logId;
-  
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
-  
+  const { vehicles, loading, selectedId, setSelectedId } = useFormVehicle(routeId(params.vehicleId), isEditing);
+
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [shop, setShop] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayISO());
   const [receiptUri, setReceiptUri] = useState('');
   const [shops, setShops] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const load = async () => {
-      const data = await getVehicles();
-      setVehicles(data);
-      
-      if (isEditing) {
-        try {
-          const event = await getAccessory(logId.toString().replace('acc-', ''));
-          setSelectedVehicleId(event.vehicle_id);
-          setName(event.name);
-          setPrice(event.price.toString());
-          setShop(event.shop || '');
-          setDate(event.date);
-          setReceiptUri(event.receipt_image_uri || '');
-        } catch (e) {
-          Alert.alert('Error', 'Failed to load log details.');
-          router.back();
-        }
-      } else if (data.length > 0) {
-        const targetVehicle = (vehicleId && data.find(v => v.id === vehicleId))
-          || data.find(v => v.is_default)
-          || data[0];
-        setSelectedVehicleId(targetVehicle.id);
-      }
-      getUniqueValues('accessories', 'shop').then(setShops);
-    };
-    load();
-  }, [logId, isEditing, vehicleId]);
+    getUniqueValues('accessories', 'shop').then(setShops);
+    if (!isEditing) return;
+    getAccessory(stripLogPrefix(logId))
+      .then(a => {
+        setSelectedId(a.vehicle_id);
+        setName(a.name);
+        setPrice(String(a.price ?? ''));
+        setShop(a.shop || '');
+        setDate(a.date);
+        setReceiptUri(a.receipt_image_uri || '');
+      })
+      .catch(() => {
+        showAlert('Error', 'Failed to load log details.');
+        router.back();
+      });
+  }, [logId, isEditing, setSelectedId]);
 
   const handleSave = async () => {
+    const priceN = parseDecimal(price);
+    if (!selectedId) return showAlert('Error', 'Please select a vehicle.');
+    if (!name.trim()) return showAlert('Error', 'Accessory name is required.');
+    if (!(priceN >= 0)) return showAlert('Error', 'Price is required.');
+    if (!isValidISODate(date)) return showAlert('Error', 'Please enter a valid date (YYYY-MM-DD).');
+
+    setSaving(true);
     try {
-      if (!selectedVehicleId) {
-        Alert.alert('Error', 'Please select a vehicle.');
-        return;
-      }
-      if (!name) {
-        Alert.alert('Error', 'Accessory name is required.');
-        return;
-      }
-      if (!price) {
-        Alert.alert('Error', 'Price is required.');
-        return;
-      }
-
       const payload = {
-        vehicle_id: selectedVehicleId,
-        name,
-        price: parseFloat(price.replace(',', '.')),
-        shop,
+        vehicle_id: selectedId,
+        name: name.trim(),
+        price: priceN,
+        shop: shop.trim(),
         date,
-        receipt_image_uri: receiptUri
+        receipt_image_uri: await preparePhotoForSave(receiptUri),
       };
-
-      if (isEditing) {
-        await updateAccessory(logId.toString().replace('acc-', ''), payload);
-      } else {
-        await addAccessory(payload);
-      }
-      
+      if (isEditing) await updateAccessory(stripLogPrefix(logId), payload);
+      else await addAccessory(payload);
       router.back();
     } catch (e: any) {
       console.error(e);
-      Alert.alert('Save Error', e.message || 'An error occurred while saving.');
+      showAlert('Save Error', e.message || 'An error occurred while saving.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const pickImage = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      quality: 0.5,
-    });
-
-    if (!result.canceled) {
-      setReceiptUri(result.assets[0].uri);
-    }
-  };
-
-  if (vehicles.length === 0) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
-        <Text style={{ marginBottom: 16 }}>Please add a vehicle in your Garage first!</Text>
-        <Button mode="contained" onPress={() => router.back()}>Go Back</Button>
-      </View>
-    );
-  }
+  if (!loading && vehicles.length === 0) return <NoVehiclesMessage />;
 
   return (
-    <KeyboardAwareScrollView 
-      style={{ flex: 1, backgroundColor: theme.colors.background }} 
-      contentContainerStyle={[styles.container, { backgroundColor: theme.colors.background }]}
-      enableOnAndroid={true} 
-      enableAutomaticScroll={true}
-      extraScrollHeight={100} 
-      keyboardShouldPersistTaps="handled">
-      <View style={styles.form}>
-        <Text style={styles.label}>Select vehicle</Text>
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false} 
-          style={styles.chipScroll}
-          contentContainerStyle={styles.chipScrollContent}
-        >
-          {vehicles.map(v => (
-            <Chip 
-              key={v.id} 
-              selected={selectedVehicleId === v.id}
-              onPress={() => setSelectedVehicleId(v.id.toString())}
-              style={styles.chip}
-            >
-              {v.alias || v.model}
-            </Chip>
-          ))}
-        </ScrollView>
-
-        <TextInput label="Date (YYYY-MM-DD) *" value={date} onChangeText={setDate} style={styles.input} />
-        <TextInput label="Accessory name *" value={name} onChangeText={setName} style={styles.input} />
-        <TextInput label="Price paid (€) *" value={price} onChangeText={(t) => setPrice(t.replace(/,/g, '.').replace(/[^0-9.]/g, ''))} keyboardType="numbers-and-punctuation" style={styles.input} />
-        <TextInput label="Shop name" value={shop} onChangeText={setShop} style={styles.input} />
-        {shops.length > 0 && (
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false} 
-            style={styles.chipScroll}
-            contentContainerStyle={styles.chipScrollContent}
-          >
-            {shops.map((s) => (
-              <Chip key={s} onPress={() => setShop(s)} style={styles.chip} compact>{s}</Chip>
-            ))}
-          </ScrollView>
-        )}
-        
-        <Button icon="camera" mode="outlined" onPress={pickImage} style={styles.input}>
-          {receiptUri ? 'Change Receipt Photo' : 'Upload Receipt Photo'}
-        </Button>
-
-        <Button mode="contained" onPress={handleSave} style={styles.saveBtn}>
-          {isEditing ? 'Save changes' : 'Save accessory'}
-        </Button>
-      </View>
-    </KeyboardAwareScrollView>
+    <FormScreen>
+      <VehiclePicker vehicles={vehicles} selectedId={selectedId} onSelect={v => setSelectedId(v.id)} />
+      <TextInput label="Accessory name *" value={name} onChangeText={setName} style={formStyles.input} />
+      <TextInput label="Price (€) *" value={price} onChangeText={t => setPrice(sanitizeDecimalInput(t))} keyboardType="decimal-pad" style={formStyles.input} />
+      <TextInput label="Shop" value={shop} onChangeText={setShop} style={formStyles.input} />
+      <SuggestionChips values={shops} onPick={setShop} selected={shop} />
+      <DateField value={date} onChange={setDate} />
+      <PhotoField value={receiptUri} onChange={setReceiptUri} />
+      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save accessory'} />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-  },
-  form: {
-    padding: 16,
-  },
-  input: {
-    marginBottom: 12,
-  },
-  label: {
-    marginBottom: 8,
-    opacity: 0.7,
-  },
-  chipScroll: {
-    flexGrow: 0,
-    marginBottom: 12,
-  },
-  chipScrollContent: {
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  chip: {
-    marginRight: 8,
-    alignSelf: 'flex-start',
-  },
-  saveBtn: {
-    marginTop: 16,
-    marginBottom: 40,
-    paddingVertical: 6,
-  }
-});

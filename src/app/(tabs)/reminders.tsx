@@ -1,315 +1,201 @@
-import { useState, useCallback, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert, Modal } from 'react-native';
-import { Text, Card, Title, FAB, Button, useTheme, SegmentedButtons, TextInput, Chip, IconButton } from 'react-native-paper';
-import { useFocusEffect } from 'expo-router';
-import { addReminder, deleteReminder, getAllLogs, getUniqueValues, updateReminder } from '../../db/queries';
-import { formatNumber, normalizeServiceType } from '../../lib/utils';
-import { useVehicles, useReminders } from '../../hooks/useData';
+import { useEffect, useMemo, useState } from 'react';
+import { View, StyleSheet, ScrollView, Modal } from 'react-native';
+import { Text, Card, Title, FAB, Button, useTheme, SegmentedButtons, TextInput, IconButton } from 'react-native-paper';
+import { addReminder, deleteReminder, getUniqueValues, Reminder, updateReminder } from '../../db/queries';
+import { formatNumber } from '../../lib/utils';
+import { useVehicles, useReminders, useAllLogs } from '../../hooks/useData';
+import { showAlert } from '../../lib/dialogs';
+import { canonicalServiceName, mergeServiceNames } from '../../lib/services';
+import { evaluateReminder } from '../../lib/stats';
+import { sanitizeIntInput } from '../../lib/forms';
+import { VehiclePicker, SuggestionChips } from '../../components/form/VehiclePicker';
 
-const DEFAULT_SERVICES = [
-  "Oil change", "Oil filter change", "Battery replacement", "Brake pad change (front)", 
-  "Brake pad change (rear)", "Brake fluid replacement", "Chain and sprockets", 
-  "Tire replacement (front)", "Tire replacement (rear)", "Spark plugs", 
-  "Air filter", "Valve clearance check"
-];
+type Mode = 'odo' | 'time' | 'both';
+type Draft = {
+  id: string | null;
+  vehicleId: string;
+  serviceType: string;
+  mode: Mode;
+  intervalKms: string;
+  notifyBeforeKms: string;
+  intervalMonths: string;
+  repeatDays: string;
+};
+
+const emptyDraft = (vehicleId = ''): Draft => ({
+  id: null, vehicleId, serviceType: '', mode: 'odo', intervalKms: '', notifyBeforeKms: '500', intervalMonths: '', repeatDays: '7',
+});
+
+const draftFromReminder = (r: Reminder): Draft => ({
+  id: r.id,
+  vehicleId: r.vehicle_id,
+  serviceType: r.service_type,
+  mode: r.interval_kms != null && r.interval_months != null ? 'both' : r.interval_months != null ? 'time' : 'odo',
+  intervalKms: r.interval_kms ? String(r.interval_kms) : '',
+  notifyBeforeKms: r.notify_before_kms != null ? String(r.notify_before_kms) : '500',
+  intervalMonths: r.interval_months ? String(r.interval_months) : '',
+  repeatDays: r.repeat_interval_days != null ? String(r.repeat_interval_days) : '7',
+});
 
 export default function RemindersScreen() {
   const theme = useTheme();
   const vehicles = useVehicles();
   const reminders = useReminders();
+  const logs = useAllLogs();
   const [serviceTypes, setServiceTypes] = useState<string[]>([]);
-  
-  const [modalVisible, setModalVisible] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [reminderMode, setReminderMode] = useState<'odo' | 'time' | 'both'>('odo');
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
-  const [serviceType, setServiceType] = useState('');
-  const [intervalKms, setIntervalKms] = useState('');
-  const [notifyBeforeKms, setNotifyBeforeKms] = useState('500');
-  const [intervalMonths, setIntervalMonths] = useState('');
-  const [repeatIntervalDays, setRepeatIntervalDays] = useState('7');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const set = (patch: Partial<Draft>) => setDraft(d => (d ? { ...d, ...patch } : d));
 
   useEffect(() => {
-    if (vehicles.length > 0 && selectedVehicleId === null) {
-      const def = vehicles.find(v => v.is_default);
-      setSelectedVehicleId((def || vehicles[0]).id);
-    }
-  }, [vehicles, selectedVehicleId]);
+    getUniqueValues('service_items', 'service_type').then(db => setServiceTypes(mergeServiceNames(db)));
+  }, []);
 
-  const loadData = async () => {
-    
-    const dbServices = await getUniqueValues('service_items', 'service_type');
-    setServiceTypes(Array.from(new Set([...DEFAULT_SERVICES, ...dbServices])));
+  const evaluated = useMemo(() => {
+    const byVehicle = new Map<string, typeof logs>();
+    logs.forEach(l => byVehicle.set(l.vehicle_id, [...(byVehicle.get(l.vehicle_id) ?? []), l]));
+    return reminders.map(r => {
+      const vLogs = byVehicle.get(r.vehicle_id) ?? [];
+      const odo = vLogs.reduce((m, l) => Math.max(m, l.odometer || 0), 0);
+      return evaluateReminder(r, vLogs, odo);
+    });
+  }, [reminders, logs]);
+
+  const openNew = () => {
+    const def = vehicles.find(v => v.is_default) || vehicles[0];
+    setDraft(emptyDraft(def?.id));
   };
-
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, [])
-  );
 
   const handleSave = async () => {
-    if (!selectedVehicleId || !serviceType) {
-      Alert.alert('Error', 'Please select a vehicle and service type.');
+    if (!draft) return;
+    if (!draft.vehicleId || !draft.serviceType.trim()) {
+      showAlert('Error', 'Please select a vehicle and service type.');
       return;
     }
-    
-    const k = (reminderMode === 'odo' || reminderMode === 'both') ? parseInt(intervalKms) : NaN;
-    const m = (reminderMode === 'time' || reminderMode === 'both') ? parseInt(intervalMonths) : NaN;
-    
+    const k = draft.mode !== 'time' ? parseInt(draft.intervalKms, 10) : NaN;
+    const m = draft.mode !== 'odo' ? parseInt(draft.intervalMonths, 10) : NaN;
     if (isNaN(k) && isNaN(m)) {
-      Alert.alert('Error', 'Please enter at least an odometer interval or a months interval based on your selection.');
+      showAlert('Error', 'Please enter an odometer interval and/or a months interval.');
       return;
     }
+
+    const payload = {
+      vehicle_id: draft.vehicleId,
+      service_type: canonicalServiceName(draft.serviceType),
+      interval_kms: isNaN(k) ? null : k,
+      notify_before_kms: isNaN(k) ? null : parseInt(draft.notifyBeforeKms, 10) || 0,
+      interval_months: isNaN(m) ? null : m,
+      repeat_interval_days: parseInt(draft.repeatDays, 10) || null,
+    };
 
     try {
-      const payload = {
-        vehicle_id: selectedVehicleId,
-        service_type: normalizeServiceType(serviceType),
-        interval_kms: isNaN(k) ? null : k,
-        notify_before_kms: isNaN(k) ? null : parseInt(notifyBeforeKms) || 0,
-        interval_months: isNaN(m) ? null : m,
-        repeat_interval_days: parseInt(repeatIntervalDays) || null,
-      };
-      
-      let rId = editingId;
-      if (editingId) {
-        await updateReminder(editingId, payload);
-      } else {
-        // Write locally; PowerSync uploads it. Works offline and lets initializeReminder find it immediately.
-        rId = await addReminder(payload);
-      }
-
-      import('../../lib/reminder-eval').then(mod => {
-        if (rId) mod.initializeReminder(rId);
-        if (!isNaN(k)) {
-          // Trigger a distance check in case it is already overdue.
-          getAllLogs().then(logs => {
-            const maxOdo = logs
-              .filter(l => l.vehicle_id === payload.vehicle_id)
-              .reduce((max, log) => Math.max(max, log.odometer || 0), 0);
-            mod.evaluateAndTriggerDistanceReminders(payload.vehicle_id, maxOdo);
-          });
-        }
-      });
-
-      setModalVisible(false);
-      loadData();
-      
-      // Reset form
-      setEditingId(null);
-      setReminderMode('odo');
-      setServiceType('');
-      setIntervalKms('');
-      setIntervalMonths('');
-      setNotifyBeforeKms('500');
-      setRepeatIntervalDays('7');
+      // Written locally; PowerSync uploads it. Works offline and notifications can be scheduled right away.
+      const id = draft.id ?? (await addReminder(payload));
+      if (draft.id) await updateReminder(draft.id, payload);
+      import('../../lib/reminder-eval').then(mod => mod.initializeReminder(id));
+      setDraft(null);
     } catch (e: any) {
-      Alert.alert('Error saving', e.message);
+      showAlert('Error saving', e.message);
     }
   };
 
-  const handleDelete = (id: string) => {
-    Alert.alert('Delete Reminder', 'Are you sure?', [
+  const handleDelete = (id: string) =>
+    showAlert('Delete Reminder', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-        await deleteReminder(id);
-        loadData();
-      }}
+      { text: 'Delete', style: 'destructive', onPress: () => deleteReminder(id) },
     ]);
-  };
+
+  const statusColor = (s: string) => (s === 'overdue' ? theme.colors.error : s === 'warning' ? '#f59e0b' : undefined);
+  const suggestions = draft ? serviceTypes.filter(t => t.toLowerCase().includes(draft.serviceType.toLowerCase())).slice(0, 15) : [];
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Title style={styles.header}>Active Reminders</Title>
-        
-        {reminders.length === 0 ? (
+
+        {evaluated.length === 0 ? (
           <Text style={{ opacity: 0.5 }}>No reminders set yet. Tap + to create one.</Text>
         ) : (
-          reminders.map(r => (
-            <Card 
-              key={r.id} 
-              style={styles.card} 
-              onPress={() => {
-                setEditingId(r.id);
-                setSelectedVehicleId(r.vehicle_id);
-                setServiceType(r.service_type);
-
-                let mode: 'odo' | 'time' | 'both' = 'odo';
-                if (r.interval_kms !== null && r.interval_months !== null) mode = 'both';
-                else if (r.interval_months !== null) mode = 'time';
-                setReminderMode(mode);
-
-                setIntervalKms(r.interval_kms ? r.interval_kms.toString() : '');
-                setNotifyBeforeKms(r.notify_before_kms !== null ? r.notify_before_kms.toString() : '500');
-                setIntervalMonths(r.interval_months ? r.interval_months.toString() : '');
-                setRepeatIntervalDays(r.repeat_interval_days !== null ? r.repeat_interval_days.toString() : '7');
-                setModalVisible(true);
-              }}
-            >
-              <Card.Title 
+          evaluated.map(r => (
+            <Card key={r.id} style={styles.card} onPress={() => setDraft(draftFromReminder(r))}>
+              <Card.Title
                 title={r.service_type}
+                titleStyle={{ color: statusColor(r.status) }}
                 subtitle={r.vehicle_name}
-                right={(props) => <IconButton {...props} icon="delete" onPress={() => handleDelete(r.id)} />}
+                right={props => <IconButton {...props} icon="delete" onPress={() => handleDelete(r.id)} />}
               />
               <Card.Content>
-                {r.interval_months !== null && (
-                  <Text variant="bodyMedium">⏳ Every {r.interval_months} months</Text>
+                {r.interval_months != null && <Text variant="bodyMedium">Every {r.interval_months} months</Text>}
+                {r.interval_kms != null && (
+                  <Text variant="bodyMedium">Every {formatNumber(r.interval_kms)} km (alert {r.notify_before_kms ?? 0} km before)</Text>
                 )}
-                {r.interval_kms !== null && (
-                  <Text variant="bodyMedium">
-                    🛣️ Every {formatNumber(r.interval_kms)} km 
-                    (Alert {r.notify_before_kms} km before)
-                  </Text>
-                )}
+                <Text variant="bodySmall" style={{ marginTop: 6, opacity: 0.8, color: statusColor(r.status) }}>{r.message}</Text>
               </Card.Content>
             </Card>
           ))
         )}
       </ScrollView>
 
-      <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet">
-        <View style={[styles.modalContainer, { backgroundColor: theme.colors.background }]}>
-          <ScrollView>
-            <Title style={{ marginBottom: 16 }}>{editingId ? 'Edit Reminder' : 'Create Reminder'}</Title>
-            
-            <Text style={styles.label}>Vehicle</Text>
-            <SegmentedButtons
-              value={selectedVehicleId || ''}
-              onValueChange={setSelectedVehicleId}
-              buttons={vehicles.map(v => ({ value: v.id, label: v.alias || v.model }))}
-              style={{ marginBottom: 16 }}
-            />
+      <Modal visible={!!draft} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDraft(null)}>
+        {draft && (
+          <View style={[styles.modalContainer, { backgroundColor: theme.colors.background }]}>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Title style={{ marginBottom: 16 }}>{draft.id ? 'Edit Reminder' : 'Create Reminder'}</Title>
 
-            <TextInput 
-              label="Service Type (e.g. Oil change)" 
-              value={serviceType} 
-              onChangeText={setServiceType} 
-              style={{ marginBottom: 8 }} 
-            />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16, flexGrow: 0, height: 40 }}>
-              {serviceTypes
-                .filter(t => t.toLowerCase().startsWith(serviceType.toLowerCase()))
-                .map(t => (
-                  <Chip key={t} onPress={() => setServiceType(t)} style={{ marginRight: 8 }} compact>{t}</Chip>
-                ))}
-            </ScrollView>
+              <VehiclePicker vehicles={vehicles} selectedId={draft.vehicleId} onSelect={v => set({ vehicleId: v.id })} label="Vehicle" />
 
-            <SegmentedButtons
-              value={reminderMode}
-              onValueChange={(val: any) => setReminderMode(val)}
-              buttons={[
-                { value: 'odo', label: 'By Odometer' },
-                { value: 'time', label: 'By Time' },
-                { value: 'both', label: 'Both' },
-              ]}
-              style={{ marginBottom: 16 }}
-            />
+              <TextInput label="Service Type (e.g. Oil change)" value={draft.serviceType} onChangeText={t => set({ serviceType: t })} style={{ marginBottom: 8 }} />
+              <SuggestionChips values={suggestions} onPick={t => set({ serviceType: t })} selected={draft.serviceType} />
 
-            {(reminderMode === 'odo' || reminderMode === 'both') && (
-              <>
-                <TextInput 
-                  label="Odometer Interval (e.g. 12000 kms)" 
-                  value={intervalKms ? formatNumber(parseInt(intervalKms.replace(/\D/g, ''))) : ''} 
-                  onChangeText={(t) => setIntervalKms(t.replace(/\D/g, ''))} 
-                  keyboardType="numeric" 
-                  style={{ marginBottom: 16 }} 
-                />
-                {intervalKms ? (
-                  <TextInput 
-                    label="Notify me X kms before" 
-                    value={notifyBeforeKms} 
-                    onChangeText={(t) => setNotifyBeforeKms(t.replace(/\D/g, ''))} 
-                    keyboardType="numeric" 
-                    style={{ marginBottom: 16 }} 
-                  />
-                ) : null}
-              </>
-            )}
-
-            {(reminderMode === 'time' || reminderMode === 'both') && (
-              <TextInput 
-                label="Time Interval (e.g. 12 months)" 
-                value={intervalMonths} 
-                onChangeText={(t) => setIntervalMonths(t.replace(/\D/g, ''))} 
-                keyboardType="numeric" 
-                style={{ marginBottom: 16 }} 
+              <SegmentedButtons
+                value={draft.mode}
+                onValueChange={v => set({ mode: v as Mode })}
+                buttons={[
+                  { value: 'odo', label: 'By Odometer' },
+                  { value: 'time', label: 'By Time' },
+                  { value: 'both', label: 'Both' },
+                ]}
+                style={{ marginBottom: 16 }}
               />
-            )}
 
-            <TextInput 
-              label="Repeat notification every Z days" 
-              value={repeatIntervalDays} 
-              onChangeText={(t) => setRepeatIntervalDays(t.replace(/\D/g, ''))} 
-              keyboardType="numeric" 
-              style={{ marginBottom: 16 }} 
-              placeholder="e.g. 7"
-            />
+              {draft.mode !== 'time' && (
+                <>
+                  <TextInput
+                    label="Odometer Interval (e.g. 12000 km)"
+                    value={draft.intervalKms ? formatNumber(parseInt(draft.intervalKms, 10)) : ''}
+                    onChangeText={t => set({ intervalKms: sanitizeIntInput(t) })}
+                    keyboardType="number-pad"
+                    style={styles.input}
+                  />
+                  {!!draft.intervalKms && (
+                    <TextInput label="Notify me X km before" value={draft.notifyBeforeKms} onChangeText={t => set({ notifyBeforeKms: sanitizeIntInput(t) })} keyboardType="number-pad" style={styles.input} />
+                  )}
+                </>
+              )}
 
-            <Button mode="contained" onPress={handleSave} style={{ marginBottom: 16 }}>
-              Save Reminder
-            </Button>
-            <Button onPress={() => {
-              setModalVisible(false);
-              setEditingId(null);
-              setReminderMode('odo');
-              setServiceType('');
-              setIntervalKms('');
-              setIntervalMonths('');
-              setNotifyBeforeKms('500');
-              setRepeatIntervalDays('7');
-            }}>Cancel</Button>
-          </ScrollView>
-        </View>
+              {draft.mode !== 'odo' && (
+                <TextInput label="Time Interval (months)" value={draft.intervalMonths} onChangeText={t => set({ intervalMonths: sanitizeIntInput(t) })} keyboardType="number-pad" style={styles.input} />
+              )}
+
+              <TextInput label="Repeat notification every N days" value={draft.repeatDays} onChangeText={t => set({ repeatDays: sanitizeIntInput(t) })} keyboardType="number-pad" placeholder="e.g. 7" style={styles.input} />
+
+              <Button mode="contained" onPress={handleSave} style={{ marginBottom: 16 }}>Save Reminder</Button>
+              <Button onPress={() => setDraft(null)}>Cancel</Button>
+            </ScrollView>
+          </View>
+        )}
       </Modal>
 
-      <FAB
-        icon="plus"
-        style={styles.fab}
-        onPress={() => {
-          setEditingId(null);
-          setReminderMode('odo');
-          setServiceType('');
-          setIntervalKms('');
-          setIntervalMonths('');
-          setNotifyBeforeKms('500');
-          setRepeatIntervalDays('7');
-          if (vehicles.length > 0) setSelectedVehicleId(vehicles[0].id);
-          setModalVisible(true);
-        }}
-      />
+      <FAB icon="plus" style={styles.fab} onPress={openNew} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scroll: {
-    padding: 16,
-    paddingBottom: 80,
-  },
-  header: {
-    marginBottom: 16,
-  },
-  card: {
-    marginBottom: 12,
-  },
-  fab: {
-    position: 'absolute',
-    margin: 16,
-    right: 0,
-    bottom: 0,
-  },
-  modalContainer: {
-    flex: 1,
-    padding: 20,
-    paddingTop: 40,
-  },
-  label: {
-    marginBottom: 8,
-    opacity: 0.7,
-  }
+  container: { flex: 1 },
+  scroll: { padding: 16, paddingBottom: 80 },
+  header: { marginBottom: 16 },
+  card: { marginBottom: 12 },
+  input: { marginBottom: 16 },
+  fab: { position: 'absolute', margin: 16, right: 0, bottom: 0 },
+  modalContainer: { flex: 1, padding: 20, paddingTop: 40 },
 });

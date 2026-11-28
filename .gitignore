@@ -48,3 +48,10 @@ supabase_backup_*.json
 test-results/
 check_*.js
 test-*.js
+
+# Personal data must never be committed (exports, dumps, device logs)
+*.csv
+*.sql.bak
+tommymoto-backup-*.json
+logcat*.txt
+eas-update-*.txt

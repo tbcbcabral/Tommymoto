@@ -3,6 +3,7 @@ import { LayoutDashboard, Car, Wrench, ClipboardList, Bell, LogOut } from 'lucid
 import { useColorScheme, Pressable } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { supabase } from '../../lib/supabase';
+import { showAlert } from '../../lib/dialogs';
 
 export default function TabLayout() {
   const scheme = useColorScheme();
@@ -15,7 +16,12 @@ export default function TabLayout() {
         headerShown: true,
         headerRight: () => (
           <Pressable 
-            onPress={async () => await supabase.auth.signOut()}
+            onPress={() =>
+              showAlert('Sign out', 'Your data stays on this device and in the cloud.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut() },
+              ])
+            }
             style={{ marginRight: 15, opacity: 0.8 }}
           >
             <LogOut size={24} color={colors.text} />

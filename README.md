@@ -1,59 +1,59 @@
 # Tommymoto 🏍️
 
-[![Live Demo](https://img.shields.io/badge/Live-Demo-208AEF?style=for-the-badge&logo=github)](https://tbcbcabral.github.io/Tommymoto/)
+[![Web app](https://img.shields.io/badge/Web-App-208AEF?style=for-the-badge&logo=github)](https://tbcbcabral.github.io/Tommymoto/)
 
-Tommymoto is a sleek, local-first garage management and vehicle tracking application built with **Expo (React Native)**, **PowerSync**, and **Supabase**. It helps you keep track of all your vehicles, their refueling history, and maintenance logs—all instantly accessible from any device.
+A personal, offline-first log for my vehicles: refuels, maintenance, accessories, other expenses and service reminders. Runs as an Android app and as a web app, with the same data on both.
 
-## ✨ Features
+## Features
 
-- **Virtual Garage**: Add all your vehicles (cars, motorcycles, etc.) with custom profile photos, license plates (strictly formatted), and nicknames.
-- **Refueling Logs**: Track your fuel consumption, total price paid, and odometer readings. Includes a "Full Tank" toggle to help calculate average L/100km statistics.
-- **Maintenance Tracking**: Log your garage visits, odometer readings, and (coming soon) attach photo receipts for every service item.
-- **Vehicle Archiving**: Safely hide vehicles from your main garage without permanently destroying their historical data. 
-- **Cloud Syncing**: Powered by Supabase, your data is securely stored in the cloud so you can access your garage from your phone, tablet, or PC browser.
-- **Instant Backups**: Export a complete JSON backup of your entire database directly from the app dashboard with a single tap.
+- **Garage**: vehicles with photo, plate, nickname and default fuel; archive or permanently delete.
+- **Refuels**: litres, price, odometer, full-tank flag and receipt photo. Consumption uses the full-to-full method, averaged by distance.
+- **Maintenance**: one visit with several service items, garage and receipt photo.
+- **Accessories and other expenses**: insurance, taxes, tolls, etc., all counted in the totals.
+- **Reminders**: by kilometres and/or months, shown on the dashboard and as phone notifications.
+- **Dashboard**: distance, L/100km, fuel and running cost per km, spending by category.
+- **Backup**: export everything as JSON from the dashboard.
 
-## 🚀 Tech Stack
+## How it works
 
-- **Framework**: [Expo](https://expo.dev/) (React Native) + Expo Router
-- **UI Components**: [React Native Paper](https://callstack.github.io/react-native-paper/)
-- **Database**: [Supabase](https://supabase.com/) (PostgreSQL)
-- **Styling**: Vanilla Stylesheets + Expo Router ThemeProvider
-
-## 🛠️ Getting Started
-
-### Prerequisites
-1. Node.js installed on your machine.
-2. An active Supabase project.
-
-### Installation
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/tbcbcabral/Tommymoto.git
-   cd Tommymoto
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-### Supabase Setup
-You need to create the required tables in your Supabase project.
-1. Open your Supabase Dashboard -> SQL Editor.
-2. Run the schema found in the project's documentation to create the `vehicles`, `refueling_events`, and `maintenance_events` tables.
-3. Replace the `supabaseUrl` and `supabaseAnonKey` in `src/lib/supabase.ts` with your own project credentials.
-
-### Running the App
-Start the Expo development server:
-```bash
-npx expo start
 ```
-- Press `a` to open in an Android Emulator.
-- Press `i` to open in an iOS Simulator.
-- Press `w` to run the app in your Web Browser.
+ Android app ─┐                         ┌─> Supabase Postgres (row-level security)
+              ├─ local SQLite (PowerSync)┤
+ Web app ─────┘   works offline          └─> Supabase Storage "photos" (private)
+```
 
-## 🤝 Contributing
-Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/tbcbcabral/Tommymoto/issues).
+- Every screen reads and writes the **local** database (`src/db/queries.ts`). PowerSync uploads local changes to Supabase (`src/lib/powersync/SupabaseConnector.ts`) and streams server changes back down. There is one sync path, and no direct Supabase writes from screens.
+- Photos are uploaded to the private `photos` bucket under `<user id>/`. Database columns hold the storage path; the app shows them through short-lived signed URLs (`src/lib/photos.ts`). Photos taken offline are uploaded at the next launch.
+- Sign-in is email and password (single user, no sign-up). Data is only readable by its owner.
 
-## 📝 License
-This project is licensed under the MIT License.
+## Project layout
+
+| Path | What |
+| --- | --- |
+| `src/app/` | Screens (Expo Router). `(tabs)/` holds the main tabs; `add-*.tsx` are the add/edit forms. |
+| `src/components/` | Shared UI: form building blocks, dashboard tiles, add-log button. |
+| `src/db/queries.ts` | All reads and writes to the local database. |
+| `src/hooks/useData.ts` | Reactive queries (screens update live as data syncs). |
+| `src/lib/logs.ts`, `stats.ts` | Pure functions: unified log list, statistics, reminder status. |
+| `src/lib/powersync/` | Local schema, connection lifecycle, upload connector. |
+| `supabase/schema.sql` | Database schema, RLS, publication and storage policies. |
+| `supabase/powersync-sync-rules.yaml` | Sync rules deployed on the PowerSync instance. |
+
+## Development
+
+```bash
+npm install
+npm run web        # or: npm run android
+npm run typecheck
+npm run lint
+```
+
+## Deployment
+
+Pushing to `master` runs GitHub Actions:
+
+- `deploy.yml` builds the web app to GitHub Pages.
+- `eas-update.yml` publishes an over-the-air update to the `production` and `preview` channels, which installed Android apps pick up on launch.
+- `keep-alive.yml` pings Supabase so the free project isn't paused.
+
+New native dependencies need a new APK build (`eas build`); JavaScript-only changes ship over the air.

@@ -1,164 +1,92 @@
-import { useState, useCallback } from 'react';
-import { View, StyleSheet, Alert } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { TextInput, Button, useTheme, Avatar, Text, SegmentedButtons } from 'react-native-paper';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
+import { useState, useEffect } from 'react';
+import { TextInput, Text, SegmentedButtons } from 'react-native-paper';
+import { router, useLocalSearchParams } from 'expo-router';
 import { addVehicle, getVehicle, updateVehicle } from '../db/queries';
+import { FormScreen, SaveButton, formStyles } from '../components/form/FormScreen';
+import { PhotoField } from '../components/form/PhotoField';
+import { routeId, sanitizeIntInput } from '../lib/forms';
+import { preparePhotoForSave } from '../lib/photos';
+import { showAlert } from '../lib/dialogs';
+
+/** Portuguese plate format: three pairs, e.g. AA-00-AA. */
+const formatPlate = (text: string) => {
+  const cleaned = text.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6);
+  return cleaned.match(/.{1,2}/g)?.join('-') ?? '';
+};
+const PLATE_RE = /^[A-Z0-9]{2}-[A-Z0-9]{2}-[A-Z0-9]{2}$/;
 
 export default function AddVehicleScreen() {
-  const theme = useTheme();
-  const { vehicleId } = useLocalSearchParams();
+  const vehicleId = routeId(useLocalSearchParams<{ vehicleId?: string }>().vehicleId);
   const isEditing = !!vehicleId;
-  const vId = typeof vehicleId === 'string' ? vehicleId : Array.isArray(vehicleId) ? vehicleId[0] : '';
-  
+
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [licensePlate, setLicensePlate] = useState('');
-  
-  const handleLicensePlateChange = (text: string) => {
-    const cleaned = text.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    let formatted = '';
-    for (let i = 0; i < cleaned.length; i++) {
-      if (i > 0 && i % 2 === 0 && i < 6) {
-        formatted += '-';
-      }
-      formatted += cleaned[i];
-    }
-    setLicensePlate(formatted.slice(0, 8));
-  };
-
   const [year, setYear] = useState('');
   const [alias, setAlias] = useState('');
   const [fuelType, setFuelType] = useState('');
   const [photoUri, setPhotoUri] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (isEditing && vId) {
-        getVehicle(vId).then(v => {
-          setMake(v.make);
-          setModel(v.model);
-          setLicensePlate(v.license_plate);
-          setYear(v.year ? v.year.toString() : '');
-          setAlias(v.alias);
-          setFuelType(v.default_fuel_type);
-          setPhotoUri(v.profile_photo_uri);
-        }).catch(e => {
-          Alert.alert('Error', 'Failed to load vehicle details');
-        });
-      }
-    }, [isEditing, vId])
-  );
-
-  const pickImage = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.5,
-    });
-
-    if (!result.canceled) {
-      setPhotoUri(result.assets[0].uri);
-    }
-  };
+  useEffect(() => {
+    if (!isEditing) return;
+    getVehicle(vehicleId)
+      .then(v => {
+        setMake(v.make || '');
+        setModel(v.model || '');
+        setLicensePlate(v.license_plate || '');
+        setYear(v.year ? String(v.year) : '');
+        setAlias(v.alias || '');
+        setFuelType(v.default_fuel_type || '');
+        setPhotoUri(v.profile_photo_uri || '');
+      })
+      .catch(() => showAlert('Error', 'Failed to load vehicle details'));
+  }, [isEditing, vehicleId]);
 
   const handleSave = async () => {
-    try {
-      if (!make || !model) {
-        Alert.alert('Error', 'Make and Model are required.');
-        return;
-      }
-      
-      if (licensePlate && !/^[A-Z0-9]{2}-[A-Z0-9]{2}-[A-Z0-9]{2}$/.test(licensePlate)) {
-        Alert.alert('Error', 'License Plate must be in the format XX-XX-XX.');
-        return;
-      }
-      
-      const payload = {
-        make,
-        model,
-        license_plate: licensePlate,
-        year: parseInt(year) || new Date().getFullYear(),
-        alias,
-        default_fuel_type: fuelType,
-        profile_photo_uri: photoUri,
-      };
+    if (!make.trim() || !model.trim()) return showAlert('Error', 'Make and Model are required.');
+    if (licensePlate && !PLATE_RE.test(licensePlate)) return showAlert('Error', 'License Plate must be in the format XX-XX-XX.');
 
-      if (isEditing && vId) {
-        await updateVehicle(vId, payload);
-      } else {
-        await addVehicle({ ...payload, is_default: 0 });
-      }
-      
+    setSaving(true);
+    try {
+      const payload = {
+        make: make.trim(),
+        model: model.trim(),
+        license_plate: licensePlate,
+        year: parseInt(year, 10) || new Date().getFullYear(),
+        alias: alias.trim(),
+        default_fuel_type: fuelType,
+        profile_photo_uri: await preparePhotoForSave(photoUri),
+      };
+      if (isEditing) await updateVehicle(vehicleId, payload);
+      else await addVehicle({ ...payload, is_default: 0 });
       router.back();
     } catch (e: any) {
       console.error(e);
-      Alert.alert('Save Error', e.message || 'An error occurred while saving.');
+      showAlert('Save Error', e.message || 'An error occurred while saving.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <KeyboardAwareScrollView 
-      style={{ flex: 1, backgroundColor: theme.colors.background }} 
-      contentContainerStyle={[styles.container, { backgroundColor: theme.colors.background }]}
-      enableOnAndroid={true} 
-      enableAutomaticScroll={true}
-      extraScrollHeight={100} 
-      keyboardShouldPersistTaps="handled">
-      <View style={styles.photoContainer}>
-        {photoUri ? (
-          <Avatar.Image size={100} source={{ uri: photoUri }} />
-        ) : (
-          <Avatar.Icon size={100} icon="camera" />
-        )}
-        <Button style={{ marginTop: 8 }} onPress={pickImage}>Add Photo</Button>
-      </View>
+    <FormScreen>
+      <PhotoField value={photoUri} onChange={setPhotoUri} kind="vehicle" size={100} />
+      <TextInput label="Make *" value={make} onChangeText={setMake} style={formStyles.input} />
+      <TextInput label="Model *" value={model} onChangeText={setModel} style={formStyles.input} />
+      <TextInput label="License plate (XX-XX-XX)" value={licensePlate} onChangeText={t => setLicensePlate(formatPlate(t))} autoCapitalize="characters" style={formStyles.input} />
+      <TextInput label="Year" value={year} onChangeText={t => setYear(sanitizeIntInput(t).slice(0, 4))} keyboardType="number-pad" style={formStyles.input} />
+      <TextInput label="Alias (nickname)" value={alias} onChangeText={setAlias} style={formStyles.input} />
 
-      <TextInput label="Make *" value={make} onChangeText={setMake} style={styles.input} />
-      <TextInput label="Model *" value={model} onChangeText={setModel} style={styles.input} />
-      <TextInput label="License plate (XX-XX-XX)" value={licensePlate} onChangeText={handleLicensePlateChange} style={styles.input} />
-      <TextInput label="Year" value={year} onChangeText={setYear} keyboardType="numeric" style={styles.input} />
-      <TextInput label="Alias (nickname)" value={alias} onChangeText={setAlias} style={styles.input} />
-      
-      <Text style={styles.label}>Default fuel type</Text>
+      <Text style={formStyles.label}>Default fuel type</Text>
       <SegmentedButtons
         value={fuelType}
         onValueChange={setFuelType}
-        buttons={[
-          { value: 'Petrol', label: 'Petrol' },
-          { value: 'Diesel', label: 'Diesel' },
-        ]}
-        style={styles.input}
+        buttons={[{ value: 'Petrol', label: 'Petrol' }, { value: 'Diesel', label: 'Diesel' }]}
+        style={formStyles.input}
       />
 
-      <Button mode="contained" onPress={handleSave} style={styles.saveBtn}>
-        {isEditing ? 'Save changes' : 'Save vehicle'}
-      </Button>
-    </KeyboardAwareScrollView>
+      <SaveButton onPress={handleSave} loading={saving} label={isEditing ? 'Save changes' : 'Save vehicle'} />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: 16,
-  },
-  photoContainer: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  input: {
-    marginBottom: 12,
-  },
-  label: {
-    marginBottom: 8,
-    opacity: 0.7,
-  },
-  saveBtn: {
-    marginTop: 16,
-    marginBottom: 40,
-    paddingVertical: 6,
-  }
-});

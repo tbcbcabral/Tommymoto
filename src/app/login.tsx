@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Alert } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Button, TextInput, Text, Surface } from 'react-native-paper';
 import { useAuthStore } from '../lib/store';
 import { useRouter } from 'expo-router';
-import { syncDirectFromSupabase } from '../lib/directSync';
+import { showAlert } from '../lib/dialogs';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -33,15 +33,12 @@ export default function Login() {
     if (raw.includes('email not confirmed')) {
       return 'O seu email ainda não foi confirmado. Verifique a sua caixa de correio.';
     }
-    if (raw.includes('user already registered')) {
-      return 'Este email já está registado. Experimente iniciar sessão.';
-    }
     return err?.message || 'Ocorreu um erro ao tentar iniciar sessão.';
   }
 
   async function signInWithEmail() {
     if (!email.trim() || !password) {
-      Alert.alert('Aviso', 'Por favor preencha o email e a palavra-passe.');
+      showAlert('Aviso', 'Por favor preencha o email e a palavra-passe.');
       return;
     }
     setLoading(true);
@@ -51,40 +48,10 @@ export default function Login() {
         password: password,
       });
 
-      if (error) {
-        Alert.alert('Erro de Ligação', getFriendlyErrorMessage(error));
-      } else {
-        await syncDirectFromSupabase().catch(() => {});
-      }
+      // On success, onAuthStateChange in the root layout navigates away and PowerSync connects.
+      if (error) showAlert('Erro de Ligação', getFriendlyErrorMessage(error));
     } catch (err: any) {
-      Alert.alert('Erro de Ligação', getFriendlyErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function signUpWithEmail() {
-    if (!email.trim() || !password) {
-      Alert.alert('Aviso', 'Por favor preencha o email e a palavra-passe.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const {
-        data: { session },
-        error,
-      } = await supabase.auth.signUp({
-        email: email.trim(),
-        password: password,
-      });
-
-      if (error) {
-        Alert.alert('Erro', getFriendlyErrorMessage(error));
-      } else if (!session) {
-        Alert.alert('Sucesso', 'Verifique o seu email para confirmar a conta.');
-      }
-    } catch (err: any) {
-      Alert.alert('Erro', getFriendlyErrorMessage(err));
+      showAlert('Erro de Ligação', getFriendlyErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -147,11 +114,6 @@ export default function Login() {
       <View style={[styles.verticallySpaced, styles.mt20]}>
         <Button mode="contained" loading={loading} disabled={loading} onPress={signInWithEmail}>
           Sign in
-        </Button>
-      </View>
-      <View style={styles.verticallySpaced}>
-        <Button mode="outlined" disabled={loading} onPress={signUpWithEmail}>
-          Sign up
         </Button>
       </View>
       <View style={[styles.verticallySpaced, styles.mt10]}>

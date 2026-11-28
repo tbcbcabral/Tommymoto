@@ -9,6 +9,7 @@ import { useAuthStore } from '../lib/store';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
 import { PowerSyncContext } from '@powersync/react';
 import { powerSync, setupPowerSync } from '../lib/powersync/setup';
+import { uploadPendingPhotos } from '../lib/photos';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -41,16 +42,19 @@ export default function RootLayout() {
         .catch(() => setSession(null))
     ]).finally(() => {
       setInitialized(true);
+      // Photos saved while offline are uploaded once we can.
+      uploadPendingPhotos(powerSync).catch(() => {});
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, newSession) => {
       setSession(newSession);
+      if (event === 'SIGNED_IN') uploadPendingPhotos(powerSync).catch(() => {});
     });
 
     return () => {
       subscription.unsubscribe();
     };
-  }, []);
+  }, [setInitialized, setSession]);
 
   useEffect(() => {
     if (!isInitialized) return;
@@ -66,7 +70,7 @@ export default function RootLayout() {
     }
 
     SplashScreen.hideAsync().catch(() => {});
-  }, [session, isInitialized, isOfflineMode, segments]);
+  }, [session, isInitialized, isOfflineMode, segments, router]);
 
   if (!isInitialized) {
     return null;

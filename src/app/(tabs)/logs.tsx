@@ -1,61 +1,67 @@
-import { useState, useMemo, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Text, Card, useTheme, SegmentedButtons, Chip, Button, FAB, Searchbar } from 'react-native-paper';
+import { useState, useMemo } from 'react';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { Text, Card, useTheme, SegmentedButtons, Chip, Button, Searchbar } from 'react-native-paper';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { deleteLog, LogEntry } from '../../db/queries';
+import { deleteLog, LogEntry, LogType } from '../../db/queries';
+import { showAlert } from '../../lib/dialogs';
+import { usePhotoUrl } from '../../lib/photos';
+import { AddLogFab } from '../../components/AddLogFab';
 import { formatNumber } from '../../lib/utils';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useVehicles, useAllLogs } from '../../hooks/useData';
+import { useAllLogs } from '../../hooks/useData';
+
+const EDIT_ROUTE = {
+  refuel: '/add-refuel',
+  maintenance: '/add-maintenance',
+  accessory: '/add-accessory',
+  expense: '/add-expense',
+} as const satisfies Record<LogType, string>;
+
+const TYPE_ICON: Record<LogType, string> = { refuel: 'gas-station', maintenance: 'wrench', accessory: 'shopping', expense: 'cash' };
+const TYPE_COLOR: Record<LogType, string> = { refuel: '#f59e0b', maintenance: '#ef4444', accessory: '#3b82f6', expense: '#10b981' };
+
+function ReceiptThumb({ value }: { value: string }) {
+  const url = usePhotoUrl(value);
+  if (!url) return null;
+  return <Image source={{ uri: url }} style={{ width: '100%', height: 220, borderRadius: 8, marginTop: 12 }} contentFit="contain" />;
+}
 
 export default function LogsScreen() {
   const theme = useTheme();
   const [filterType, setFilterType] = useState('all');
   const [filterVehicle, setFilterVehicle] = useState('all');
-  const [filterBrand, setFilterBrand] = useState('all');
+  const [chosenBrand, setFilterBrand] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
-  const [fabOpen, setFabOpen] = useState(false);
 
-  const vehicles = useVehicles();
   const logs = useAllLogs();
 
-  const selectedVehicleObj = useMemo(() => {
-    if (filterVehicle === 'all') return null;
-    return vehicles.find(v => (v.alias || `${v.make} ${v.model}`) === filterVehicle) || null;
-  }, [vehicles, filterVehicle]);
 
   const handleDelete = (id: string) => {
-    Alert.alert('Delete Log', 'Are you sure you want to delete this log?', [
+    showAlert('Delete Log', 'Are you sure you want to delete this log?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
         try {
           await deleteLog(id);
           setExpandedLogId(null);
         } catch (e: any) {
-          Alert.alert('Error', e.message || 'Failed to delete log.');
+          showAlert('Error', e.message || 'Failed to delete log.');
         }
       }}
     ]);
   };
 
   const handleEdit = (log: LogEntry) => {
-    if (log.type === 'refuel') {
-      router.push({ pathname: '/add-refuel', params: { logId: log.id } });
-    } else if (log.type === 'maintenance') {
-      router.push({ pathname: '/add-maintenance', params: { logId: log.id } });
-    } else if (log.type === 'accessory') {
-      router.push({ pathname: '/add-accessory', params: { logId: log.id } });
-    }
+    router.push({ pathname: EDIT_ROUTE[log.type], params: { logId: log.id } });
   };
 
-  // Extract unique vehicles and brands for the filter chips
-  const uniqueVehicleNames = useMemo(() => {
-    let relevantLogs = logs;
-    if (filterType !== 'all') {
-      relevantLogs = relevantLogs.filter(l => l.type === filterType);
-    }
-    const unique = Array.from(new Set(relevantLogs.map(l => l.vehicle_name)));
-    return ['all', ...unique];
+  // Vehicles that have logs of the current type, for the filter chips (id -> name).
+  const vehicleFilters = useMemo(() => {
+    const relevant = filterType === 'all' ? logs : logs.filter(l => l.type === filterType);
+    const byId = new Map<string, string>();
+    relevant.forEach(l => byId.set(l.vehicle_id, l.vehicle_name));
+    return [['all', 'All Vehicles'] as const, ...Array.from(byId.entries())];
   }, [logs, filterType]);
 
   const brands = useMemo(() => {
@@ -64,15 +70,18 @@ export default function LogsScreen() {
       relevantLogs = relevantLogs.filter(l => l.type === filterType);
     }
     if (filterVehicle !== 'all') {
-      relevantLogs = relevantLogs.filter(l => l.vehicle_name === filterVehicle);
+      relevantLogs = relevantLogs.filter(l => l.vehicle_id === filterVehicle);
     }
     const unique = Array.from(new Set(relevantLogs.map(l => l.brand).filter((b): b is string => !!b && b.trim() !== '')));
     return ['all', ...unique];
   }, [logs, filterType, filterVehicle]);
 
+  // A brand filter that no longer applies (type/vehicle changed) falls back to 'all'.
+  const filterBrand = brands.includes(chosenBrand) ? chosenBrand : 'all';
+
   const filteredLogs = logs.filter(log => {
     const matchType = filterType === 'all' || log.type === filterType;
-    const matchVehicle = filterVehicle === 'all' || log.vehicle_name === filterVehicle;
+    const matchVehicle = filterVehicle === 'all' || log.vehicle_id === filterVehicle;
     const matchBrand = filterBrand === 'all' || log.brand === filterBrand;
     
     let matchSearch = true;
@@ -90,29 +99,9 @@ export default function LogsScreen() {
     return matchType && matchVehicle && matchBrand && matchSearch;
   });
 
-  useEffect(() => {
-    if (filterBrand !== 'all' && !brands.includes(filterBrand)) {
-      setFilterBrand('all');
-    }
-  }, [brands, filterBrand]);
 
-  const getIcon = (type: string) => {
-    switch (type) {
-      case 'refuel': return 'gas-station';
-      case 'maintenance': return 'wrench';
-      case 'accessory': return 'shopping';
-      default: return 'file-document';
-    }
-  };
-
-  const getIconColor = (type: string) => {
-    switch (type) {
-      case 'refuel': return '#f59e0b';
-      case 'maintenance': return '#ef4444';
-      case 'accessory': return '#3b82f6';
-      default: return theme.colors.primary;
-    }
-  };
+  const getIcon = (type: LogType) => TYPE_ICON[type];
+  const getIconColor = (type: LogType) => TYPE_COLOR[type];
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -132,21 +121,22 @@ export default function LogsScreen() {
             { value: 'refuel', label: 'Fuel' },
             { value: 'maintenance', label: 'Service' },
             { value: 'accessory', label: 'Items' },
+            { value: 'expense', label: 'Other' },
           ]}
           style={styles.segmentedButtons}
         />
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-          {uniqueVehicleNames.length > 1 && uniqueVehicleNames.map(v => (
-            <Chip 
-              key={`veh-${v}`} 
-              selected={filterVehicle === v} 
-              onPress={() => setFilterVehicle(v)}
-              style={[styles.chip, filterVehicle === v && { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.primary, borderWidth: 1 }]}
-              textStyle={filterVehicle === v ? { color: theme.colors.onPrimaryContainer, fontWeight: 'bold' } : undefined}
+          {vehicleFilters.length > 2 && vehicleFilters.map(([id, name]) => (
+            <Chip
+              key={`veh-${id}`}
+              selected={filterVehicle === id}
+              onPress={() => setFilterVehicle(id)}
+              style={[styles.chip, filterVehicle === id && { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.primary, borderWidth: 1 }]}
+              textStyle={filterVehicle === id ? { color: theme.colors.onPrimaryContainer, fontWeight: 'bold' } : undefined}
               compact
             >
-              {v === 'all' ? 'All Vehicles' : v}
+              {name}
             </Chip>
           ))}
         </ScrollView>
@@ -180,12 +170,12 @@ export default function LogsScreen() {
               <Card.Title
                 title={log.title}
                 subtitle={`${log.date} • ${log.vehicle_name}`}
-                left={(props) => (
+                left={() => (
                   <View style={[styles.iconBox, { backgroundColor: getIconColor(log.type) + '20' }]}>
                     <MaterialCommunityIcons name={getIcon(log.type) as any} size={24} color={getIconColor(log.type)} />
                   </View>
                 )}
-                right={(props) => (
+                right={() => (
                   <Text style={[styles.priceText, { paddingRight: 16 }]}>
                     {log.price >= 0 ? `€${formatNumber(log.price)}` : ''}
                   </Text>
@@ -217,6 +207,10 @@ export default function LogsScreen() {
                         ))}
                       </View>
                     )}
+                    {!!log.raw_event?.receipt_image_uri && <ReceiptThumb value={log.raw_event.receipt_image_uri} />}
+                    {log.type === 'expense' && !!log.raw_event?.notes && (
+                      <Text variant="bodySmall" style={{ marginTop: 8, opacity: 0.7 }}>{log.raw_event.notes}</Text>
+                    )}
                     <View style={styles.actionButtonsRow}>
                       <Button mode="outlined" icon="pencil" onPress={() => handleEdit(log)} style={{ flex: 1, marginRight: 8 }}>Edit</Button>
                       <Button mode="contained" icon="delete" buttonColor={theme.colors.error} onPress={() => handleDelete(log.id)} style={{ flex: 1 }}>Delete</Button>
@@ -229,51 +223,7 @@ export default function LogsScreen() {
         )}
       </ScrollView>
 
-      <FAB.Group
-        open={fabOpen}
-        visible
-        icon={fabOpen ? 'close' : 'plus'}
-        actions={[
-          {
-            icon: 'gas-station',
-            label: 'Add Refuel',
-            onPress: () => router.push({
-              pathname: '/add-refuel',
-              params: selectedVehicleObj ? { vehicleId: selectedVehicleObj.id } : undefined,
-            }),
-          },
-          {
-            icon: 'wrench',
-            label: 'Add Maintenance',
-            onPress: () => router.push({
-              pathname: '/add-maintenance',
-              params: selectedVehicleObj ? { vehicleId: selectedVehicleObj.id } : undefined,
-            }),
-          },
-          {
-            icon: 'shopping',
-            label: 'Add Accessory',
-            onPress: () => router.push({
-              pathname: '/add-accessory',
-              params: selectedVehicleObj ? { vehicleId: selectedVehicleObj.id } : undefined,
-            }),
-          },
-          {
-            icon: 'cash',
-            label: 'Add Expense',
-            onPress: () => router.push({
-              pathname: '/add-expense',
-              params: selectedVehicleObj ? { vehicleId: selectedVehicleObj.id } : undefined,
-            }),
-          },
-        ]}
-        onStateChange={({ open }) => setFabOpen(open)}
-        onPress={() => {
-          if (fabOpen) {
-            // do something if the speed dial is open
-          }
-        }}
-      />
+      <AddLogFab vehicleId={filterVehicle === 'all' ? null : filterVehicle} />
     </View>
   );
 }

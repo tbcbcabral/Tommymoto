@@ -49,7 +49,7 @@ export async function cancelReminderNotifications(idsString: string | null | und
   for (const id of ids) {
     try {
       await Notifications.cancelScheduledNotificationAsync(id);
-    } catch (e) {
+    } catch {
       console.warn('Failed to cancel notification:', id);
     }
   }
