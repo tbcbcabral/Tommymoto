@@ -1,6 +1,6 @@
 // The one list of service names, used by maintenance items and reminders, so a reminder
 // for "Oil change" matches maintenance logged as "óleo" or "Oil change".
-// supabase/migrations/*_canonical_service_names.sql applied the same mapping to stored data.
+// supabase/migrations/20261128_types_and_service_names.sql applied the same mapping to stored data.
 import { normalizeServiceType } from './utils';
 
 /** Canonical name -> other spellings that mean the same service (old entries, Portuguese, longer forms). */
@@ -8,7 +8,7 @@ export const SERVICE_ALIASES: Record<string, string[]> = {
   'Air filter': ['filtro de ar'],
   'Battery': ['battery replacement', 'bateria'],
   'Brake fluid': ['brake fluid replacement', 'óleo dos travões', 'oleo dos travoes'],
-  'Brake pads': ['pastilhas'],
+  'Brake pads (both)': ['brake pads', 'pastilhas', 'pastilhas frente e trás'],
   'Brake pads (front)': ['brake pad change (front)', 'pastilhas frente'],
   'Brake pads (rear)': ['brake pad change (back)', 'brake pad change (rear)', 'pastilhas trás', 'pastilhas tras'],
   'CDI': ['cdi replacement'],
