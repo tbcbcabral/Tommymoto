@@ -79,11 +79,19 @@ export const restoreFromEmbeddedBackup = async (): Promise<{ success: boolean; c
     // 2. Push to Supabase if session exists
     if (session?.user?.id) {
       const vehiclesPayload = vehicles.map(v => ({ ...v, user_id: session.user.id }));
-      await supabase.from('vehicles').upsert(vehiclesPayload).catch(() => {});
-      await supabase.from('refueling_events').upsert(refuels).catch(() => {});
-      await supabase.from('maintenance_events').upsert(maintenance).catch(() => {});
-      await supabase.from('service_items').upsert(serviceItems).catch(() => {});
-      await supabase.from('reminders').upsert(reminders).catch(() => {});
+      // Postgrest builders are thenables without .catch(); they resolve with { error } instead of throwing.
+      const pushes: [string, any[]][] = [
+        ['vehicles', vehiclesPayload],
+        ['refueling_events', refuels],
+        ['maintenance_events', maintenance],
+        ['service_items', serviceItems],
+        ['reminders', reminders],
+      ];
+      for (const [table, rows] of pushes) {
+        if (!rows.length) continue;
+        const { error } = await supabase.from(table).upsert(rows);
+        if (error) console.warn(`Backup push to ${table} failed:`, error.message);
+      }
     }
 
     console.log(`Successfully restored ${totalToRestore} records from embedded backup!`);
@@ -124,6 +132,11 @@ export const syncDirectFromSupabase = async (): Promise<{ success: boolean; coun
       supabase.from('expenses').select('*'),
       supabase.from('reminders').select('*'),
     ]);
+
+    // A failed request is not the same as an empty database: never fall back to the backup on error.
+    if (vehiclesRes.error) {
+      return { success: false, count: 0, error: vehiclesRes.error.message };
+    }
 
     const vehicles = vehiclesRes.data || [];
     const refuels = refuelsRes.data || [];
