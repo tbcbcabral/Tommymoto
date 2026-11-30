@@ -26,10 +26,11 @@ The Supabase project is on the free plan, which keeps **no backups**. Two layers
 
 Then add two repository secrets on GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
 
-2. **`SUPABASE_DB_URL`**: in the Supabase dashboard open **Connect** (top bar) → **Session pooler**
-   and copy the URI. It looks like
+2. **`SUPABASE_DB_URL`**: in the Supabase dashboard open **Connect** (top bar) → the **Direct**
+   tile ("Connection string") → set the method to **Session pooler**, and copy the URI. It looks like
    `postgresql://postgres.mubjklmroxoooywwjkel:[YOUR-PASSWORD]@aws-…-eu-west-1.pooler.supabase.com:5432/postgres`.
-   Replace `[YOUR-PASSWORD]` with the database password. Use the *session pooler*, not the
+   Replace `[YOUR-PASSWORD]` (brackets included) with the database password. Use a password of
+   letters and digits only: characters like `@ # / %` break the connection string. Use the *session pooler*, not the
    direct connection: GitHub's runners have no IPv6, and the direct host is IPv6-only.
    If you don't know the password, reset it under **Database → Settings** (left sidebar). Whenever you
    change it, update this secret too.
