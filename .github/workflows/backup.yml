@@ -49,8 +49,10 @@ jobs:
         run: |
           mkdir -p out
           # App tables, in-database snapshots, and the login account (so a restore keeps the same user id).
+          # Grants/revokes are kept: a restore into a new Supabase project must re-apply them
+          # (e.g. reminders_push_config() is service-role only).
           docker run --rm --network host -v "$PWD/out:/out" -e DB_URL "$PG" \
-            pg_dump "$DB_URL" --format=custom --no-owner --no-privileges \
+            pg_dump "$DB_URL" --format=custom --no-owner \
               --schema=public --schema=backup --file=/out/app.dump
           docker run --rm --network host -v "$PWD/out:/out" -e DB_URL "$PG" \
             pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --data-only \

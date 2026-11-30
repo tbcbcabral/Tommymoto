@@ -10,21 +10,30 @@ The Supabase project is on the free plan, which keeps **no backups**. Two layers
 | Protects against | Bad edits, a device uploading stale data, accidental deletes | The project being paused, reset or deleted |
 | Contains | All app tables as JSON | Full `pg_dump` of the app tables and snapshots, plus the login account |
 
-**Not covered:** receipt and vehicle photos in Storage (bucket `photos`), and Supabase settings
-(auth config, the PowerSync instance settings in the README).
+**Not covered:**
+- receipt and vehicle photos in Storage (bucket `photos`);
+- the secrets in Supabase Vault: the push-notification (VAPID) key pair and the reminders job
+  secret. After a full restore you create new ones; browsers then re-enable notifications, and
+  the public key in `src/lib/webPush.ts` is updated;
+- Supabase project settings (auth config) and the PowerSync instance settings (see the README).
 
 ## One-time setup for layer 2
 
-Add two repository secrets on GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
+1. **Reset the database password first.** A password was committed to this public repository
+   in the past. Even though the history has been cleaned, treat it as exposed: in Supabase open
+   **Project Settings → Database → Reset database password** and save the new one in your
+   password manager. The app and PowerSync don't use this password, so nothing else changes.
 
-1. **`SUPABASE_DB_URL`**: in the Supabase dashboard open **Connect** (top bar) → **Session pooler**
+Then add two repository secrets on GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
+
+2. **`SUPABASE_DB_URL`**: in the Supabase dashboard open **Connect** (top bar) → **Session pooler**
    and copy the URI. It looks like
    `postgresql://postgres.mubjklmroxoooywwjkel:[YOUR-PASSWORD]@aws-…-eu-west-1.pooler.supabase.com:5432/postgres`.
    Replace `[YOUR-PASSWORD]` with the database password. Use the *session pooler*, not the
    direct connection: GitHub's runners have no IPv6, and the direct host is IPv6-only.
    If you don't know the password, reset it under **Project Settings → Database**. Whenever you
    change it, update this secret too.
-2. **`BACKUP_PASSPHRASE`**: a long random passphrase that you invent. **Save it in your password
+3. **`BACKUP_PASSPHRASE`**: a long random passphrase that you invent. **Save it in your password
    manager.** Without it the backups cannot be opened, and nobody can recover it.
 
 Then run it once by hand: **Actions → Encrypted database backup → Run workflow**. A green run means
@@ -87,19 +96,29 @@ The same works for every table: `vehicles`, `refueling_events`, `maintenance_eve
 through PowerSync on their own. Deleting a vehicle deletes its logs too (foreign keys), so restore
 parent rows (vehicles, then maintenance events) before their children.
 
-### Everything, into a new or reset project (layer 2)
+### Everything, into a new project (layer 2)
 
-1. Create the project and run `supabase/schema.sql`, then the files in `supabase/migrations/`
-   in date order.
-2. Restore the login account first, then the data, using a session pooler URL for the new project:
+Tested on a local copy of this setup: all rows, foreign keys, security rules and permissions
+come back identical.
+
+1. Create a new Supabase project and copy its **session pooler** URL (as in the setup above).
+2. Restore the login account first (the vehicles table points at it), then everything else.
+   The second command reports `schema "public" already exists`; that is expected.
 
 ```bash
-pg_restore --no-owner --no-privileges --data-only -d "$NEW_DB_URL" auth.dump
+pg_restore --no-owner --data-only -d "$NEW_DB_URL" auth.dump
 ```
 
 ```bash
-pg_restore --no-owner --no-privileges --data-only -d "$NEW_DB_URL" app.dump
+pg_restore --no-owner -d "$NEW_DB_URL" app.dump
 ```
 
-3. Point the app at the new project (`src/lib/supabase.ts`) and the PowerSync instance at the new
-   database. See the PowerSync notes in the README.
+3. In the new project's SQL editor run `supabase/post-restore.sql`. It re-applies what a dump
+   cannot carry: locking two secret-reading functions to the service role (a new project would
+   otherwise let anyone call them), the PowerSync publication, the photo storage rules and the
+   daily snapshot job.
+4. Reconnect the rest: point the app at the new project (`src/lib/supabase.ts`), point the
+   PowerSync instance at the new database (keep `additional_audiences: ["authenticated"]`,
+   see the README), redeploy the `send-reminders` edge function, create new Vault secrets
+   (see `supabase/migrations/20261128_server_reminders.sql`), then run
+   `supabase/migrations/20261128_reminders_cron.sql` with the new project URL.
