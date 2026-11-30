@@ -20,9 +20,9 @@ The Supabase project is on the free plan, which keeps **no backups**. Two layers
 ## One-time setup for layer 2
 
 1. **Reset the database password first.** A password was committed to this public repository
-   in the past. Even though the history has been cleaned, treat it as exposed: in Supabase open
-   **Project Settings → Database → Reset database password** and save the new one in your
-   password manager. The app and PowerSync don't use this password, so nothing else changes.
+   in the past. Even though the history has been cleaned, treat it as exposed: in Supabase click
+   the **Database** icon in the left sidebar → **Settings** → **Database password** → **Reset
+   database password**, and save the new one in your password manager. The app and PowerSync don't use this password, so nothing else changes.
 
 Then add two repository secrets on GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
 
@@ -31,7 +31,7 @@ Then add two repository secrets on GitHub: **Settings → Secrets and variables 
    `postgresql://postgres.mubjklmroxoooywwjkel:[YOUR-PASSWORD]@aws-…-eu-west-1.pooler.supabase.com:5432/postgres`.
    Replace `[YOUR-PASSWORD]` with the database password. Use the *session pooler*, not the
    direct connection: GitHub's runners have no IPv6, and the direct host is IPv6-only.
-   If you don't know the password, reset it under **Project Settings → Database**. Whenever you
+   If you don't know the password, reset it under **Database → Settings** (left sidebar). Whenever you
    change it, update this secret too.
 3. **`BACKUP_PASSPHRASE`**: a long random passphrase that you invent. **Save it in your password
    manager.** Without it the backups cannot be opened, and nobody can recover it.
