@@ -2,8 +2,8 @@ name: Supabase and PowerSync Keep-Alive
 
 on:
   schedule:
-    # Run every 3 days at 05:00 UTC to prevent Supabase 7-day inactivity pause
-    - cron: '0 5 */3 * *'
+    # Daily at 05:00 UTC: keeps Supabase active and raises an alarm if PowerSync is down
+    - cron: '0 5 * * *'
   workflow_dispatch:
 
 jobs:
@@ -25,9 +25,17 @@ jobs:
             "https://mubjklmroxoooywwjkel.supabase.co/auth/v1/health" || true)
           echo "Supabase Auth HTTP response: $AUTH_STATUS"
 
-          echo "Pinging PowerSync Cloud Instance..."
-          POWERSYNC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://6a7deeca53f73afec8a95107.powersync.journeyapps.com" || true)
-          echo "PowerSync HTTP response: $POWERSYNC_STATUS"
+          echo "Keep-alive ping completed."
 
-          echo "Keep-alive ping completed successfully."
+      # The real PowerSync keep-alive is a daily sync connection made by the database itself
+      # (pg_cron -> powersync-keepalive edge function). This step is the alarm: if the instance
+      # is down (e.g. deprovisioned), the run fails and GitHub emails the repository owner.
+      - name: Check PowerSync instance is up
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 \
+            "https://6a7deeca53f73afec8a95107.powersync.journeyapps.com/probes/liveness" || true)
+          echo "PowerSync liveness HTTP response: $STATUS"
+          if [ "$STATUS" != "200" ]; then
+            echo "::error::PowerSync instance is not responding. Restart it in the PowerSync dashboard (Deploy) and check supabase/functions/powersync-keepalive."
+            exit 1
+          fi

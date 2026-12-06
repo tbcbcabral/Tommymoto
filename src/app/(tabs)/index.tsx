@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { Motorbike, Car, Settings, TriangleAlert, Plus } from 'lucide-react-native';
@@ -19,12 +19,68 @@ const YEAR_MS = 365 * 24 * 3600 * 1000;
 const euros = (n: number) => `${formatNumber(Math.round(n))} €`;
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
+const SWIPE_DISTANCE = 60;
+const SWIPE_VELOCITY = 0.5;
+
+/** Horizontal swipe on the hero card: left = next vehicle, right = previous (wraps around). */
+function useVehicleSwipe(vehicles: Vehicle[], currentId: string, onSelect: (id: string) => void) {
+  const [offset] = useState(() => new Animated.Value(0));
+  const responder = useMemo(() => {
+    const step = (dir: 1 | -1) => {
+      const i = vehicles.findIndex(v => v.id === currentId);
+      return vehicles[(i + dir + vehicles.length) % vehicles.length];
+    };
+    const settle = () => Animated.spring(offset, { toValue: 0, useNativeDriver: false, bounciness: 6 }).start();
+    return PanResponder.create({
+      // Claim only clearly horizontal drags, so vertical scrolling and taps still work.
+      onMoveShouldSetPanResponder: (_, g) => vehicles.length > 1 && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => offset.setValue(g.dx * 0.5),
+      onPanResponderRelease: (_, g) => {
+        if (Math.abs(g.dx) > SWIPE_DISTANCE || Math.abs(g.vx) > SWIPE_VELOCITY) {
+          const dir = g.dx < 0 ? 1 : -1;
+          onSelect(step(dir).id);
+          // The new vehicle slides in from the side the finger moved away from.
+          offset.setValue(dir * 40);
+        }
+        settle();
+      },
+      onPanResponderTerminate: settle,
+    });
+  }, [vehicles, currentId, onSelect, offset]);
+  const style = {
+    transform: [{ translateX: offset }],
+    opacity: offset.interpolate({ inputRange: [-150, 0, 150], outputRange: [0.5, 1, 0.5], extrapolate: 'clamp' }),
+  };
+  return { panHandlers: responder.panHandlers, style };
+}
+
+function VehicleDots({ vehicles, selectedId, onSelect }: { vehicles: Vehicle[]; selectedId: string; onSelect: (id: string) => void }) {
+  if (vehicles.length < 2) return null;
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 2 }}>
+      {vehicles.map(v => {
+        const on = v.id === selectedId;
+        return (
+          <Pressable key={v.id} onPress={() => onSelect(v.id)} hitSlop={6} accessibilityRole="button"
+            accessibilityLabel={vehicleDisplayName(v)} accessibilityState={{ selected: on }} style={{ padding: 3 }}>
+            <View style={{ width: on ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: on ? colors.accent : colors.border }} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function VehicleHero({ vehicle, vehicles, odometer, lastRefuel, onSelect }: {
   vehicle: Vehicle; vehicles: Vehicle[]; odometer: number; lastRefuel?: LogEntry; onSelect: (id: string | null) => void;
 }) {
   const photo = usePhotoUrl(vehicle.profile_photo_uri);
   const isCar = vehicle.default_fuel_type === 'Diesel';
+  const swipe = useVehicleSwipe(vehicles, vehicle.id, onSelect);
   return (
+    <View style={{ gap: 8 }}>
+    <Animated.View {...swipe.panHandlers} style={swipe.style}>
     <Card style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.xl, gap: 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={styles.avatar}>
@@ -54,6 +110,9 @@ function VehicleHero({ vehicle, vehicles, odometer, lastRefuel, onSelect }: {
         )}
       </View>
     </Card>
+    </Animated.View>
+    <VehicleDots vehicles={vehicles} selectedId={vehicle.id} onSelect={onSelect} />
+    </View>
   );
 }
 

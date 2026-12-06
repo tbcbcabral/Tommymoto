@@ -13,7 +13,7 @@ The Supabase project is on the free plan, which keeps **no backups**. Two layers
 **Not covered:**
 - receipt and vehicle photos in Storage (bucket `photos`);
 - the secrets in Supabase Vault: the push-notification (VAPID) key pair and the reminders job
-  secret. After a full restore you create new ones; browsers then re-enable notifications, and
+  secret, and the PowerSync keep-alive password. After a full restore you create new ones; browsers then re-enable notifications, and
   the public key in `src/lib/webPush.ts` is updated;
 - Supabase project settings (auth config) and the PowerSync instance settings (see the README).
 
@@ -115,11 +115,13 @@ pg_restore --no-owner -d "$NEW_DB_URL" app.dump
 ```
 
 3. In the new project's SQL editor run `supabase/post-restore.sql`. It re-applies what a dump
-   cannot carry: locking two secret-reading functions to the service role (a new project would
+   cannot carry: locking the secret-reading functions to the service role (a new project would
    otherwise let anyone call them), the PowerSync publication, the photo storage rules and the
    daily snapshot job.
 4. Reconnect the rest: point the app at the new project (`src/lib/supabase.ts`), point the
    PowerSync instance at the new database (keep `additional_audiences: ["authenticated"]`,
    see the README), redeploy the `send-reminders` edge function, create new Vault secrets
    (see `supabase/migrations/20261128_server_reminders.sql`), then run
-   `supabase/migrations/20261128_reminders_cron.sql` with the new project URL.
+   `supabase/migrations/20261128_reminders_cron.sql` with the new project URL. Do the same for the
+   PowerSync keep-alive: deploy `powersync-keepalive`, then run
+   `supabase/migrations/20261206_powersync_keepalive.sql` with the new project URL.
