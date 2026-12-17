@@ -1,0 +1,65 @@
+name: PowerSync keep-alive redeploy
+
+# The free PowerSync plan tears an instance down after a period of inactivity. Sync connections
+# alone did not prevent that (a daily connection ran from 6 to 17 Dec 2026 and the instance was
+# still deprovisioned). A deploy does count, so this redeploys the instance with its current,
+# unchanged configuration every few days. It also brings the instance back if it was torn down.
+#
+# Needs the repository secret POWERSYNC_TOKEN: a PowerSync personal access token
+# (PowerSync dashboard -> your account -> Access tokens).
+
+on:
+  schedule:
+    # Days 1, 5, 9, ... of each month at 03:47 UTC: never more than 4 days apart.
+    - cron: '47 3 */4 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  API: https://powersync-api.journeyapps.com/api/v1/instances
+  INSTANCE: '{"org_id":"6a7deeb10fc40700078f11dc","app_id":"6a7deec97b7bfa0007ac1fb3","id":"6a7deeca53f73afec8a95107"}'
+  LIVENESS: https://6a7deeca53f73afec8a95107.powersync.journeyapps.com/probes/liveness
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Redeploy with the current configuration
+        env:
+          TOKEN: ${{ secrets.POWERSYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then
+            echo "::error::Repository secret POWERSYNC_TOKEN is missing. See the comment at the top of this workflow."
+            exit 1
+          fi
+          call() { curl -sS --fail-with-body -X POST "$API/$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2"; }
+
+          # Deploy exactly what is configured now (connection password stays a server-side secret_ref).
+          BODY=$(call config "$INSTANCE" | jq -c '.data | {org_id, app_id: .project_id, id, name, config, sync_rules, program_version}')
+          echo "$BODY" | jq -e '.config.client_auth.additional_audiences | index("authenticated")' > /dev/null \
+            || { echo "::error::Unexpected config (additional_audiences lost); not deploying."; exit 1; }
+          OP=$(call deploy "$BODY" | jq -r '.data.operation_id')
+          echo "Deploy operation: $OP"
+
+          for i in $(seq 1 60); do
+            sleep 15
+            STATE=$(call status "$INSTANCE" | jq -r --arg op "$OP" '.data as $d | ($d.operations[] | select(.id == $op) | .status) + " provisioned=" + ($d.provisioned | tostring)')
+            echo "$STATE"
+            case "$STATE" in
+              completed*provisioned=true) break ;;
+              failed*) echo "::error::PowerSync deploy failed"; exit 1 ;;
+            esac
+          done
+
+      - name: Check the instance answers
+        run: |
+          for i in $(seq 1 20); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$LIVENESS" || true)
+            [ "$STATUS" = "200" ] && { echo "PowerSync is up"; exit 0; }
+            sleep 15
+          done
+          echo "::error::PowerSync did not come back after the redeploy (last HTTP status $STATUS)."
+          exit 1

@@ -27,8 +27,7 @@ jobs:
 
           echo "Keep-alive ping completed."
 
-      # The real PowerSync keep-alive is a daily sync connection made by the database itself
-      # (pg_cron -> powersync-keepalive edge function). This step is the alarm: if the instance
+      # PowerSync is kept alive by powersync-redeploy.yml. This step is the alarm: if the instance
       # is down (e.g. deprovisioned), the run fails and GitHub emails the repository owner.
       - name: Check PowerSync instance is up
         run: |

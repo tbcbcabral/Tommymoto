@@ -64,9 +64,11 @@ Pushing to `master` runs GitHub Actions:
 - `eas-update.yml` publishes an over-the-air update to the `production` and `preview` channels, which installed Android apps pick up on launch.
 - `keep-alive.yml` pings Supabase daily so the free project isn't paused, and fails (GitHub emails
   you) if the PowerSync instance is down.
-- The free PowerSync instance is deprovisioned after 7 days with no client connections. A daily
-  pg_cron job (`powersync-keepalive-daily`, 04:23 UTC) calls the `powersync-keepalive` edge
-  function, which signs in as a data-less account and opens a real sync connection.
+- `powersync-redeploy.yml` redeploys the free PowerSync instance, unchanged, every 4 days so it
+  isn't deprovisioned for inactivity (it also brings it back if it was). It needs the repository
+  secret `POWERSYNC_TOKEN`, a PowerSync personal access token. Sync connections alone were not
+  enough: a daily one (pg_cron job `powersync-keepalive-daily` calling the `powersync-keepalive`
+  edge function) still runs, but the instance was deprovisioned anyway on 17 Dec 2026.
 - `backup.yml` makes a weekly encrypted off-site database backup; the database also snapshots itself daily. Setup, download and restore steps: [docs/BACKUPS.md](docs/BACKUPS.md).
 
 New native dependencies need a new APK build (`eas build`); JavaScript-only changes ship over the air.
